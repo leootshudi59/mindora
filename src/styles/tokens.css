@@ -1,0 +1,89 @@
+/*
+ * Design tokens — SINGLE SOURCE OF TRUTH for colours, sizes, shadows,
+ * spacing, typography and z-index. Tailwind utilities (see index.css,
+ * `@theme inline`) and custom CSS both read these variables.
+ *
+ * Provenance legend (see DESIGN_REFERENCE.md):
+ *   [M] measured on the public mindmeister.com homepage (computed styles / CSS)
+ *   [E] estimated from general knowledge of the editor — could not be verified
+ *       against the product itself (support articles returned 403, editor is
+ *       behind a login).
+ */
+:root {
+  /* ---- Colour: ink (text) ---- */
+  --mm-ink: #1f1e30;            /* [M] body text on the homepage */
+  --mm-ink-2: #5e5e77;          /* [M] gradient stop used for secondary text */
+  --mm-ink-3: #8686a7;          /* [M] muted link colour */
+  --mm-ink-4: #b4b4cc;          /* [E] placeholders / disabled */
+
+  /* ---- Colour: surfaces & borders ---- */
+  --mm-surface: #ffffff;        /* [M] */
+  --mm-surface-1: #f4f4fb;      /* [M] hover background */
+  --mm-surface-2: #e9e9f6;      /* [M] pressed / dividers */
+  --mm-canvas: #f7f7fc;         /* [E] editor canvas */
+  --mm-border: #e9e9f6;         /* [M] light border */
+  --mm-border-strong: #d3d3e6;  /* [E] */
+  --mm-scrim: rgba(31, 30, 48, 0.4); /* [E] dialog backdrop */
+
+  /* ---- Colour: brand / interaction ---- */
+  --mm-brand: #1a40ff;          /* [M] primary button, links */
+  --mm-brand-hover: #163ad9;    /* [M] `--cb-accept-press` = 85% brand + black */
+  --mm-brand-press: #0024d6;    /* [M] gradient stop */
+  --mm-brand-50: #f0f5ff;       /* [M] */
+  --mm-brand-100: #e0ebff;      /* [M] */
+  --mm-brand-ring: rgba(26, 64, 255, 0.28); /* [M] focus ring is hsl(230 100% 55%) */
+  --mm-danger: #e0243b;         /* [E] */
+  --mm-danger-50: #fff0f2;      /* [E] */
+
+  /* ---- Radius ---- */
+  --mm-radius-xs: 4px;
+  --mm-radius-sm: 6px;
+  --mm-radius-md: 8px;          /* [M] `--radius: .5rem`, buttons 8px */
+  --mm-radius-lg: 12px;
+  --mm-radius-xl: 16px;
+  --mm-radius-pill: 999px;
+
+  /* ---- Shadows (no gradients, no blur-glass) ---- */
+  --mm-shadow-sm: 0 1px 2px rgba(31, 30, 48, 0.08);
+  --mm-shadow-float: 0 2px 8px rgba(31, 30, 48, 0.12), 0 0 0 1px rgba(31, 30, 48, 0.05);
+  --mm-shadow-menu: 0 8px 24px rgba(31, 30, 48, 0.16), 0 0 0 1px rgba(31, 30, 48, 0.06);
+  --mm-shadow-dialog: 0 16px 48px rgba(31, 30, 48, 0.24);
+  --mm-shadow-card: 0 1px 2px rgba(31, 30, 48, 0.06), 0 0 0 1px var(--mm-border);
+  --mm-shadow-card-hover: 0 4px 14px rgba(31, 30, 48, 0.12), 0 0 0 1px var(--mm-border-strong);
+
+  /* ---- Sizes ---- */
+  --mm-control-h: 36px;         /* [M] header buttons are 36px tall */
+  --mm-control-h-sm: 28px;
+  --mm-control-h-lg: 40px;
+  --mm-sidebar-w: 248px;        /* [E] */
+  --mm-topbar-h: 64px;          /* [M] desktop nav is 4rem */
+  --mm-float-gap: 12px;         /* distance of floating editor controls from the edges */
+
+  /* ---- Typography ---- */
+  --mm-font: 'Figtree Variable', 'Figtree', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif; /* [M] */
+  --mm-font-emoji: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+  --mm-text-2xs: 11px;
+  --mm-text-xs: 12px;
+  --mm-text-sm: 14px;
+  --mm-text-base: 16px;         /* [M] */
+  --mm-text-lg: 18px;
+  --mm-text-xl: 20px;
+  --mm-text-2xl: 28px;
+
+  /* ---- Motion ---- */
+  --mm-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --mm-dur-fast: 120ms;
+  --mm-dur: 180ms;
+  --mm-dur-slow: 260ms;
+
+  /* ---- z-index scale ---- */
+  --mm-z-canvas: 0;
+  --mm-z-nodes: 1;
+  --mm-z-controls: 10;
+  --mm-z-toolbar: 20;
+  --mm-z-panel: 25;
+  --mm-z-dropdown: 30;
+  --mm-z-modal: 40;
+  --mm-z-tooltip: 50;
+  --mm-z-toast: 60;
+}

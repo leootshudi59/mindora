@@ -1,0 +1,49 @@
+@import 'tailwindcss';
+@import './tokens.css';
+@import './base.css';
+@import './components.css';
+@import './editor.css';
+
+/* Bridge tokens → Tailwind utilities (bg-brand, text-ink-2, rounded-md, shadow-menu …) */
+@theme inline {
+  --font-sans: var(--mm-font);
+
+  --color-ink: var(--mm-ink);
+  --color-ink-2: var(--mm-ink-2);
+  --color-ink-3: var(--mm-ink-3);
+  --color-ink-4: var(--mm-ink-4);
+  --color-surface: var(--mm-surface);
+  --color-surface-1: var(--mm-surface-1);
+  --color-surface-2: var(--mm-surface-2);
+  --color-canvas: var(--mm-canvas);
+  --color-line: var(--mm-border);
+  --color-line-strong: var(--mm-border-strong);
+  --color-brand: var(--mm-brand);
+  --color-brand-hover: var(--mm-brand-hover);
+  --color-brand-press: var(--mm-brand-press);
+  --color-brand-50: var(--mm-brand-50);
+  --color-brand-100: var(--mm-brand-100);
+  --color-danger: var(--mm-danger);
+  --color-danger-50: var(--mm-danger-50);
+
+  --radius-xs: var(--mm-radius-xs);
+  --radius-sm: var(--mm-radius-sm);
+  --radius-md: var(--mm-radius-md);
+  --radius-lg: var(--mm-radius-lg);
+  --radius-xl: var(--mm-radius-xl);
+
+  --shadow-card: var(--mm-shadow-card);
+  --shadow-float: var(--mm-shadow-float);
+  --shadow-menu: var(--mm-shadow-menu);
+  --shadow-dialog: var(--mm-shadow-dialog);
+
+  --text-2xs: var(--mm-text-2xs);
+  --text-xs: var(--mm-text-xs);
+  --text-sm: var(--mm-text-sm);
+  --text-base: var(--mm-text-base);
+  --text-lg: var(--mm-text-lg);
+  --text-xl: var(--mm-text-xl);
+  --text-2xl: var(--mm-text-2xl);
+
+  --ease-mm: var(--mm-ease);
+}

@@ -1,0 +1,57 @@
+@layer components {
+/* Shared micro-animations used by menus, tooltips and dialogs. */
+@keyframes mm-pop {
+  from { opacity: 0; transform: scale(0.96) translateY(-4px); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes mm-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes mm-sheet-up { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes mm-toast { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+.mm-pop { animation: mm-pop var(--mm-dur) var(--mm-ease); transform-origin: var(--mm-origin, top left); }
+.mm-fade { animation: mm-fade var(--mm-dur) var(--mm-ease); }
+.mm-sheet { animation: mm-sheet-up var(--mm-dur-slow) var(--mm-ease); }
+
+/* Menu item (shared by dropdowns, context menus and floating-toolbar menus) */
+.mm-menu-item {
+  display: flex; align-items: center; gap: 12px;
+  width: 100%; min-height: 36px; padding: 0 12px;
+  border-radius: var(--mm-radius-sm);
+  font-size: var(--mm-text-sm); font-weight: 500; line-height: 20px;
+  text-align: left; color: var(--mm-ink);
+  transition: background var(--mm-dur-fast) var(--mm-ease);
+}
+.mm-menu-item:hover:not(:disabled), .mm-menu-item[data-active='true'], .mm-menu-item:focus-visible { background: var(--mm-surface-1); }
+.mm-menu-item:active:not(:disabled) { background: var(--mm-surface-2); }
+.mm-menu-item:disabled { color: var(--mm-ink-4); }
+.mm-menu-item[data-danger='true'] { color: var(--mm-danger); }
+.mm-menu-item[data-danger='true']:hover:not(:disabled) { background: var(--mm-danger-50); }
+.mm-menu-item[aria-checked='true'] { background: var(--mm-brand-50); color: var(--mm-brand); }
+.mm-menu-item:focus-visible { outline-offset: -2px; }
+
+/* Icon button */
+.mm-icon-btn {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: var(--mm-control-h); height: var(--mm-control-h);
+  border-radius: var(--mm-radius-md); color: var(--mm-ink);
+  transition: background var(--mm-dur-fast) var(--mm-ease), color var(--mm-dur-fast) var(--mm-ease);
+}
+.mm-icon-btn[data-size='sm'] { width: var(--mm-control-h-sm); height: var(--mm-control-h-sm); border-radius: var(--mm-radius-sm); }
+.mm-icon-btn:hover:not(:disabled) { background: var(--mm-surface-1); }
+.mm-icon-btn:active:not(:disabled) { background: var(--mm-surface-2); }
+.mm-icon-btn[aria-pressed='true'], .mm-icon-btn[aria-expanded='true'], .mm-icon-btn[data-active='true'] { background: var(--mm-brand-100); color: var(--mm-brand); }
+.mm-icon-btn:disabled { color: var(--mm-ink-4); }
+
+/* Floating surface (top bars, toolbars, popovers) — flat white, hairline + soft shadow. */
+.mm-float {
+  background: var(--mm-surface);
+  border-radius: var(--mm-radius-md);
+  box-shadow: var(--mm-shadow-float);
+}
+.mm-menu-surface {
+  background: var(--mm-surface);
+  border-radius: var(--mm-radius-md);
+  box-shadow: var(--mm-shadow-menu);
+}
+
+}

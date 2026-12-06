@@ -1,0 +1,48 @@
+@import '@fontsource-variable/figtree/index.css';
+
+@layer base {
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body, #root { height: 100%; }
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: var(--mm-font);
+  font-size: var(--mm-text-base);
+  line-height: 1.5;
+  color: var(--mm-ink);
+  background: var(--mm-surface);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overscroll-behavior: none;
+}
+
+button:not(:disabled), [role='button']:not(:disabled) { cursor: pointer; }
+a { color: inherit; text-decoration: none; }
+
+/* Keyboard focus — same blue ring everywhere (measured: ring = hsl(230 100% 55%)) */
+:focus { outline: none; }
+:focus-visible {
+  outline: 2px solid var(--mm-brand);
+  outline-offset: 2px;
+}
+
+::selection { background: var(--mm-brand-100); }
+
+/* Thin, quiet scrollbars */
+* { scrollbar-width: thin; scrollbar-color: var(--mm-border-strong) transparent; }
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-thumb { background: var(--mm-border-strong); border-radius: 8px; border: 2px solid transparent; background-clip: content-box; }
+
+.emoji { font-family: var(--mm-font-emoji); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+}
