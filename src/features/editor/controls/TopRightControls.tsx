@@ -33,7 +33,17 @@ function HistoryMenu({ onDone }: { onDone: () => void }) {
           </button>
         ))}
       </div>
-      <p className="m-0 px-3 pt-2 pb-1 text-xs text-ink-3">History is kept while this map is open.</p>
+      <p className="m-0 px-3 pt-2 pb-1 text-xs text-ink-3">Undo history is kept while this map is open.</p>
+      <button
+        type="button"
+        className="mm-menu-item mt-1 border-t border-line"
+        onClick={() => {
+          useEditorStore.getState().setVersionsOpen(true)
+          onDone()
+        }}
+      >
+        <span className="flex-1">Saved versions…</span>
+      </button>
     </div>
   )
 }

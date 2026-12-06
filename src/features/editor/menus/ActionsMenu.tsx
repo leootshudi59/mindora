@@ -1,26 +1,87 @@
-import { ChevronsDownUp, ChevronsUpDown, CornerDownRight, Copy, CornerLeftDown, Pencil, Trash2 } from 'lucide-react'
+import {
+  ArrowDownToLine,
+  ArrowUpToLine,
+  BoxSelect,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  Clipboard,
+  Copy,
+  CornerDownRight,
+  CornerLeftDown,
+  CornerLeftUp,
+  Cpu,
+  IndentDecrease,
+  IndentIncrease,
+  Link2,
+  Merge,
+  Pencil,
+  Scissors,
+  SquareDashed,
+  StickyNote,
+  Trash2,
+  Unlink,
+  Waypoints,
+} from 'lucide-react'
 import { MenuItem, MenuList, MenuSeparator } from '@/components/Menu'
 import { useEditorStore } from '@/store/editorStore'
+import { useUiStore } from '@/store/uiStore'
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 export const MOD = isMac ? '⌘' : 'Ctrl'
+const ALT = isMac ? '⌥' : 'Alt'
 
+/** Everything that can be done to the selected topic(s): create, clipboard, move, select, connect. */
 export function ActionsMenu({ onDone }: { onDone: () => void }) {
   const s = useEditorStore()
+  const toast = useUiStore((u) => u.toast)
   const id = s.selectedId
   const node = id && s.map ? s.map.nodes[id] : undefined
   if (!id || !node || !s.map) return null
   const isRoot = id === s.map.rootId
+  const many = s.selectedIds.length > 1
+  const first = !!node.parentId && s.map.nodes[node.parentId]!.children[0] === id
+  const last = !!node.parentId && s.map.nodes[node.parentId]!.children.at(-1) === id
+  const grand = !!node.parentId && !!s.map.nodes[node.parentId]!.parentId
   const run = (fn: () => void) => () => {
     onDone()
     fn()
   }
+
+  const copy = async (cut: boolean) => {
+    const text = cut ? s.cut() : s.copy()
+    if (text === null) return
+    try {
+      await navigator.clipboard.writeText(text)
+    } catch {
+      /* the in-app clipboard still works */
+    }
+    toast(cut ? 'Cut' : 'Copied')
+  }
+  const paste = async () => {
+    let text = ''
+    try {
+      text = await navigator.clipboard.readText()
+    } catch {
+      /* clipboard read not permitted: fall back to what was copied inside Mindora */
+    }
+    if (!s.paste(text)) toast('Nothing to paste')
+  }
+
   return (
-    <MenuList label="Topic actions">
+    <MenuList label="Topic actions" className="max-h-[min(70dvh,560px)] overflow-y-auto">
       <MenuItem icon={<CornerDownRight size={18} />} label="Add child" shortcut="Tab" onClick={run(() => s.addChild(id))} />
-      <MenuItem icon={<CornerLeftDown size={18} />} label="Add sibling" shortcut="Enter" disabled={isRoot} onClick={run(() => s.addSibling(id))} />
+      <MenuItem icon={<CornerLeftDown size={18} />} label="Add sibling" shortcut="Enter" disabled={isRoot || !node.parentId} onClick={run(() => s.addSibling(id))} />
+      <MenuItem icon={<CornerLeftUp size={18} />} label="Add sibling above" shortcut="⇧ Enter" disabled={isRoot || !node.parentId} onClick={run(() => s.addSibling(id, 'before'))} />
+      <MenuItem icon={<Cpu size={18} />} label="Add floating topic" onClick={run(() => s.addFloating())} />
+      <MenuSeparator />
       <MenuItem icon={<Pencil size={18} />} label="Edit text" shortcut="F2" onClick={run(() => s.startEdit(id))} />
-      <MenuItem icon={<Copy size={18} />} label="Duplicate" shortcut={`${MOD} D`} disabled={isRoot} onClick={run(() => s.duplicateNode(id))} />
+      <MenuItem icon={<StickyNote size={18} />} label={node.notes ? 'Edit note…' : 'Add note…'} shortcut={`${ALT} N`} onClick={run(() => s.setNotesFor(id))} />
+      <MenuItem icon={<Link2 size={18} />} label={node.link ? 'Edit link…' : 'Add link…'} shortcut={`${MOD} K`} onClick={run(() => s.setLinkFor(id))} />
+      <MenuSeparator />
+      <MenuItem icon={<Copy size={18} />} label="Copy" shortcut={`${MOD} C`} onClick={run(() => void copy(false))} />
+      <MenuItem icon={<Scissors size={18} />} label="Cut" shortcut={`${MOD} X`} disabled={isRoot && !many} onClick={run(() => void copy(true))} />
+      <MenuItem icon={<Clipboard size={18} />} label="Paste" shortcut={`${MOD} V`} onClick={run(() => void paste())} />
+      <MenuItem icon={<Merge size={18} />} label={many ? 'Duplicate topics' : 'Duplicate'} shortcut={`${MOD} D`} disabled={isRoot && !many} onClick={run(() => s.duplicateNode(id))} />
       <MenuSeparator />
       <MenuItem
         icon={node.collapsed ? <ChevronsUpDown size={18} /> : <ChevronsDownUp size={18} />}
@@ -29,8 +90,20 @@ export function ActionsMenu({ onDone }: { onDone: () => void }) {
         disabled={!node.children.length}
         onClick={run(() => s.toggleCollapse(id))}
       />
+      <MenuItem icon={<ArrowUpToLine size={18} />} label="Move up" shortcut={`${ALT} ↑`} disabled={!node.parentId || first} onClick={run(() => s.reorder(-1, id))} />
+      <MenuItem icon={<ArrowDownToLine size={18} />} label="Move down" shortcut={`${ALT} ↓`} disabled={!node.parentId || last} onClick={run(() => s.reorder(1, id))} />
+      <MenuItem icon={<IndentIncrease size={18} />} label="Make child of previous topic" disabled={!node.parentId || first} onClick={run(() => s.indent(id))} />
+      <MenuItem icon={<IndentDecrease size={18} />} label="Move out one level" shortcut="⇧ Tab" disabled={!grand} onClick={run(() => s.outdent(id))} />
+      <MenuItem icon={<Unlink size={18} />} label="Detach as floating topic" disabled={!node.parentId} onClick={run(() => s.detachToFloating(id))} />
       <MenuSeparator />
-      <MenuItem icon={<Trash2 size={18} />} label="Delete" shortcut="Del" danger disabled={isRoot} onClick={run(() => s.deleteNode(id))} />
+      <MenuItem icon={<BoxSelect size={18} />} label="Select branch" onClick={run(() => s.selectBranch(id))} />
+      <MenuItem icon={<BoxSelect size={18} />} label="Select siblings" disabled={!node.parentId} onClick={run(() => s.selectSiblings(id))} />
+      <MenuItem icon={<BoxSelect size={18} />} label="Select all" shortcut={`${MOD} A`} onClick={run(() => s.selectAll())} />
+      <MenuSeparator />
+      <MenuItem icon={<Waypoints size={18} />} label="Connect to another topic…" shortcut={`${ALT} C`} onClick={run(() => s.startConnect(many && s.selectedIds.length === 2 ? undefined : id))} />
+      <MenuItem icon={<SquareDashed size={18} />} label={many ? 'Add boundary around selection' : 'Add boundary'} onClick={run(() => s.addBoundary())} />
+      <MenuSeparator />
+      <MenuItem icon={<Trash2 size={18} />} label={many ? 'Delete topics' : 'Delete'} shortcut="Del" danger disabled={isRoot && !many} onClick={run(() => s.deleteNode(id))} />
     </MenuList>
   )
 }

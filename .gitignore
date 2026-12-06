@@ -5,3 +5,7 @@ dist
 .vite
 *.tsbuildinfo
 /screenshots/tmp
+test-results
+playwright-report
+tests/visual/current
+tests/visual/diff

@@ -1,6 +1,6 @@
-import { ChevronDown, FolderPlus, Network, Plus } from 'lucide-react'
+import { ChevronDown, FileUp, FolderPlus, Network, Plus } from 'lucide-react'
 import { Button } from '@/components/Button'
-import { MenuItem, MenuList } from '@/components/Menu'
+import { MenuItem, MenuList, MenuSeparator } from '@/components/Menu'
 import { Popover } from '@/components/Popover'
 import { useMenu } from '@/hooks/useMenu'
 import { cn } from '@/utils/cn'
@@ -39,6 +39,15 @@ export function NewMenu({ folderId = null, block, size = 'lg', className }: Prop
             onClick={() => {
               menu.close()
               a.newFolder(folderId)
+            }}
+          />
+          <MenuSeparator />
+          <MenuItem
+            icon={<FileUp size={18} />}
+            label="Import…"
+            onClick={() => {
+              menu.close()
+              a.openData()
             }}
           />
         </MenuList>

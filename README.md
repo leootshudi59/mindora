@@ -1,52 +1,180 @@
 # Mindora
 
-A free, local-first web app to create and manage mind maps — no subscription, no card limit, no upgrade prompts.
-Its UI follows MindMeister's graphic language and ergonomics (see [`DESIGN_REFERENCE.md`](./DESIGN_REFERENCE.md) for
-what was measured, what was estimated, and the known gaps).
+A free mind-mapping app that runs entirely in your browser — **no account, no server, no subscription, no limits**.
+Its interface follows MindMeister's graphic language and ergonomics (see [`DESIGN_REFERENCE.md`](./DESIGN_REFERENCE.md)
+for what was measured, what was estimated, and the known gaps).
 
-**Status: step 1 — project initialisation and UI reproduction.** Library and editor are graphically complete and
-functional; images, sharing, AI and collaboration are out of scope.
+**Status: V1 (step 2).** The complete create-and-manage workflow works: engine, layouts, drag-and-drop, history, library,
+import/export, persistence. Images, sharing, AI and real-time collaboration are **not** part of V1.
 
-## Stack
-
-React 19 · TypeScript · Vite · Tailwind CSS v4 + custom CSS · Zustand · React Router · Lucide React · Dexie (IndexedDB) ·
-SVG for connections.
+- Everything is stored on your device (IndexedDB). Nothing is ever uploaded.
+- No paywall of any kind: unlimited maps, unlimited topics, every export free.
+- The only limits are the real ones of your browser and device (storage quota, memory).
 
 ## Getting started
 
 ```bash
 npm install
-npm run dev        # http://localhost:5173
-npm run typecheck
-npm run build      # tsc -b && vite build
-npm run preview
+npm run dev          # http://localhost:5173
 ```
 
-Maps and folders are stored in your browser (IndexedDB database `mindora`) and seeded once with demo content.
-Open the demo map at `/map/demo-product-launch`.
+Open `/map/demo-product-launch` for the demo map. Create your own from **New → Mind map** (blank or from a template).
 
-### Screenshots
+| Script | What it does |
+| --- | --- |
+| `npm run dev` | Vite dev server |
+| `npm run build` | Type-check (`tsc -b`) and production build into `dist/` |
+| `npm run preview` | Serve the production build |
+| `npm run typecheck` | Type-check only |
+| `npm run lint` | [oxlint](https://oxc.rs) on `src`, `tests`, `scripts` (zero warnings allowed) |
+| `npm test` | Unit tests (Vitest) |
+| `npm run test:e2e` | End-to-end tests (Playwright) — starts / reuses the dev server on :5173 |
+| `npm run visual` | Pixel comparison with the step-1 reference screenshots |
 
-With the dev server running (needs Playwright resolvable from Node):
+End-to-end tests need a Chromium: run `npx playwright install chromium` once, or point `PW_CHROMIUM` to an existing binary
+(`PW_CHROMIUM=/path/to/chromium npm run test:e2e`).
 
-```bash
-NODE_PATH=$(npm root -g) node scripts/screenshots.cjs   # → docs/screenshots/
-```
+## Using it
 
-## Structure
+### Library
+Home, Recents, Favorites, **Mind maps** (nested folders), Trash. Grid or list view, sorting, search, favourites, rename,
+duplicate, move (maps **and** folders), trash / restore / delete permanently. Tick the checkbox of a card (or press
+`Ctrl/⌘ + A`, `Shift`-click for a range) to act on several maps at once: move, favourite, duplicate, export, trash.
+Four **templates** — brainstorming, project plan, note-taking, organisation chart — are one click away on Home and in
+the *New mind map* dialog. **Saved on this device** (bottom of the sidebar) opens *Your data*: full backup, restore and import.
+
+### Editor
+- **Topics**: Tab (child), Enter (sibling), ⇧Enter (sibling above), double-click or F2 to edit, ⇧Enter for a new line,
+  Space to collapse / expand, double-click the background for a **floating topic**.
+- **Drag & drop**: drop a branch on a topic to re-parent it, near a topic's edge or between two topics to re-order. The whole
+  branch moves with its descendants; circular moves are impossible; the central topic can't be moved or deleted.
+- **Selection**: click, `Shift`-click, `Shift`-drag a rectangle, `Ctrl/⌘ + A`; styles and actions apply to all selected topics.
+- **Layouts** (top-left *Layout* button, or the floating toolbar for **one branch only**): Map, Right, Left, Org chart, List,
+  Manual. Switching never deletes anything — manual positions stay in the file.
+- **Cross connections**: `Alt + C` (or *Actions → Connect*), then click another topic. They can be selected, reshaped
+  (drag the handle), labelled, coloured, dashed, given arrows, reversed and deleted.
+- **Boundaries** around branches (*Actions → Add boundary*), **notes** (`Alt + N`), **hyperlinks** (`Ctrl/⌘ + K`), icons and emojis.
+- **Style** (floating toolbar): shape, fill, text colour, border colour and width, branch colour, connection colour /
+  thickness / shape / dashes, font size, bold, italic, reset. Seven themes in the top-left *Themes* button.
+- **Views**: Map View ⇄ Outline View (an editable indented list, live-synchronised), Focus Mode, Presentation Mode, search
+  (topics **and** notes), *Show levels* (1, 2, 3… all).
+- **History**: unlimited undo / redo; continuous operations (typing, font-size steps, nudging…) merge into one step.
+  *Save a version* stores a named, restorable version of the map; automatic versions are kept too.
+
+### Keyboard shortcuts
+`Ctrl` on Windows / Linux, `⌘` on macOS (`Alt` = `⌥`). The full list is in the app: `Ctrl/⌘ + /`.
+
+| Topics | | Selection & clipboard | |
+| --- | --- | --- | --- |
+| Add child | `Tab` · `Insert` | Select all | `Ctrl/⌘ A` |
+| Add sibling | `Enter` | Add to selection | `Shift`+click |
+| Sibling above / new line while editing | `Shift Enter` | Rectangle select | `Shift`+drag |
+| Edit | `F2` · double-click | Copy · cut · paste | `Ctrl/⌘ C · X · V` |
+| Collapse / expand | `Space` | Duplicate | `Ctrl/⌘ D` |
+| Delete | `Del` · `Backspace` | Navigate | arrow keys |
+| Move out one level | `Shift Tab` | Escape (edit, menu, connect mode, selection) | `Esc` |
+| Move up / down | `Alt ↑ ↓` | **Format** | |
+| **History** | | Bold · italic | `Ctrl/⌘ B · I` |
+| Undo | `Ctrl/⌘ Z` | Connection | `Alt C` |
+| Redo | `Ctrl/⌘ Y` · `Ctrl/⌘ ⇧ Z` | Link · note | `Ctrl/⌘ K` · `Alt N` |
+| **View** | | Zoom in / out · 100 % | `+` `−` · `0` |
+| Search | `Ctrl/⌘ F` | Zoom at the pointer | mouse wheel · pinch |
+
+Shortcuts never fire while you type: inside a topic, a dialog or any text field the keys are plain characters. On macOS the
+letter shortcuts that use `⌥` are matched on the physical key, so `⌥ C` works although it types "ç".
+
+> The MindMeister keyboard-shortcut article could not be consulted (HTTP 403, see *DESIGN_REFERENCE.md*). The shortcuts
+> above implement the list of the specification plus common mind-mapping conventions; `Ctrl/⌘ K`, `Alt N`, `Alt ↑ ↓`,
+> `Shift Tab` and `Home` are Mindora's own choices where no reference was available.
+
+## Import, export, backup
+
+All formats are produced in the browser, for free, with no limit.
+
+| Export | Notes |
+| --- | --- |
+| PNG · SVG · PDF | The **whole** map, however far it extends beyond the screen (PNG capped at 16 384 px / 120 Mpx). Includes connections, boundaries, floating topics, notes / link marks, emojis and Lucide icons, with the font embedded. Option: include collapsed branches. PDF is one page, sized to the map. |
+| Markdown list | `# Title`, nested bullets, notes as quotes, links as links, floating topics and connections listed |
+| Markdown + Mermaid | A `mindmap` diagram for GitHub, GitLab, Obsidian… |
+| Plain text | Indented outline |
+| JSON | Complete, versioned map — re-importable |
+| FreeMind `.mm` | Text, folding, sides, colours, fonts, links, notes and cross-links |
+
+**Import**: Mindora JSON (also the step-1 format) and FreeMind `.mm`. **Backup**: one JSON with every map, folder and saved
+version; **restore** either *adds to* your library (colliding items become copies) or *replaces* it atomically.
+Every file is validated and repaired *before* anything is touched; invalid files are rejected with a clear reason
+(corrupt JSON, wrong format, data written by a newer version, unsafe links, circular structures…).
+
+## Architecture
 
 ```
 src/
-  components/        reusable UI primitives (Button, Popover, Menu, Dialog, Tooltip…)
-  pages/             route pages (Home, Recents, Favorites, Maps, Trash, Editor, NotFound)
+  types/             data model (schema version 2)
   features/
-    library/         cards, rows, folders, dialogs, sidebar, top bar
-    editor/          canvas, nodes, layout engine (engine/), floating toolbar, menus, controls
-    export/          PNG / SVG / Markdown / text / JSON
-    media/           reserved for step 2
-  store/             Zustand stores (library, editor, ui)
-  hooks/ types/ services/ utils/
-  styles/            design tokens (tokens.css / tokens.ts), base, components, editor CSS
+    editor/
+      model/         pure logic: operations, clipboard, history, validation & migration
+      engine/        layout (6 layouts), edges / connections / boundaries, drag-and-drop targets, caches
+      …              Canvas, MapView, NodeView, menus, toolbars, dialogs
+    library/         cards, rows, folders, bulk bar, dialogs (move, new, your data)
+    export/          exporters (graphic + text), importers, FreeMind, PDF writer
+    media/           reserved for V2 (images)
+  store/             Zustand: editor, library, selection, ui, autosave
+  services/          Dexie database, repositories, backup, templates, demo data
+  components/ hooks/ utils/ styles/ pages/
+tests/e2e/           Playwright
+scripts/             screenshots, visual regression
 ```
 
-Design tokens are centralised in `src/styles/tokens.css`, each tagged **[M]**easured or **[E]**stimated.
+Design rules kept from step 1: tokens live in `src/styles/tokens.css`; custom CSS is layered under Tailwind utilities;
+no gradients, no glassmorphism. Step 2 added behaviour, not a new look — see the visual-regression result in
+`DESIGN_REFERENCE.md`.
+
+### Data model (`src/types/mindmap.ts`)
+`MindMap` (with `schemaVersion`) holds `nodes` (`MindMapNode`: id, `parentId`, sibling `order`, text, `children`,
+`collapsed`, `side`, `layoutMode` auto | manual, `position`, branch `layout`, `style`, `branchColor`, icon, `notes`, `link`),
+`connections` (`MindMapConnection`), `boundaries`, `viewport`, theme and layout. Also `MindMapFolder`, `MindMapRevision`,
+`MindMapTheme`, `NodeStyle`. The central topic is the root; floating topics are extra top-level topics.
+
+**Versioned and extensible**: `parseMap` migrates any older record step by step (`migrations` table) and repairs structural
+damage; data from a *newer* version is refused rather than corrupted. `ext` bags on maps and topics, and the reserved
+`media` / `assets` fields, let V2 add images without touching existing fields — nothing in V1 creates images.
+
+### Persistence
+IndexedDB (`mindora` database, schema v2: `maps`, `folders`, `meta`, `revisions`). The open map is saved automatically
+(debounced), with a discreet status (*Saved on this device / Saving… / Unsaved changes*). If storage fails (quota, private
+mode) the latest version stays in memory, the status turns into **Not saved · Retry**, saves are retried with back-off and
+closing the tab warns you. Library actions that fail re-read the database so the list never lies. The last viewport,
+theme, layout, positions, folders and favourites are persisted; UI preferences (view, sort, export choice) use `localStorage`.
+
+## Quality
+
+- **97 unit tests** (Vitest): data model, migration & repair, operations, clipboard, history, layouts (no overlap in all six),
+  drop targets, connections, exports, FreeMind round trip, PDF structure, database migration, backup / restore.
+- **73 end-to-end tests** (Playwright): creating maps and branches, editing, deleting, drag-and-drop, shortcuts (Windows and
+  macOS conventions), undo / redo, reload persistence, duplication, import / export of every format, backup / restore,
+  touch (pan, pinch), storage errors, dozens of maps, huge maps, no paywall.
+- **No visual regression**: `npm run visual` compares 23 screens (desktop, tablet, phone) with the step-1 references —
+  identical (≤ 0.05 % of pixels) except the menus / dialogs that gained features.
+- `npm run lint`, `npm test`, `npm run build` all pass with zero warnings.
+
+### Performance
+Headless Chromium on a modest CPU, `npm run test:e2e -- performance`, one run, frame times in ms:
+
+| Topics | Open map | Add topic | Keystroke | Pan (avg / p95) | Drag a branch (avg / p95) | Collapse |
+| --- | --- | --- | --- | --- | --- | --- |
+| 100 | 1.2 s | 71 ms | 18 ms | 16.7 / 16.8 | 16.7 / 16.8 | 38 ms |
+| 500 | 1.5 s | 106 ms | 24 ms | 16.7 / 17.2 | 18.9 / 33.3 | 65 ms |
+| 1 000 | 1.8 s | 107 ms | 44 ms | 18.5 / 24.8 | 26.3 / 62.7 | 112 ms |
+
+16.7 ms = 60 fps. How: topics, branches and layout items keep their identity between layouts (React skips what did not
+change), measurements are cached per topic, the drag preview only moves the dragged branch, and edits never trigger a
+full re-render of the canvas. A 1 500-topic map opens, edits and exports fine.
+
+## Known limits (V1)
+
+- No images, sharing, collaboration or AI (planned for later versions, V2 will add images).
+- PDF export is a single raster page (JPEG at 2×), not vector text.
+- Mermaid mind maps have a single root and no cross-links: floating topics are grouped under a branch, connections are listed.
+- FreeMind has no emoji icons or floating topics: emojis are prefixed to the text, floating topics become first-level topics.
+- Verified in Chromium only (Playwright); Safari and Firefox are not exercised.
+- Touch: drag a topic after a ~0.3 s long-press; rectangle selection is mouse-only (use *Select branch / siblings / all* on touch).

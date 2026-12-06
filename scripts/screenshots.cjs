@@ -4,13 +4,14 @@
  *   npm run dev                      # in one terminal
  *   node scripts/screenshots.cjs     # in another (needs `playwright` resolvable, e.g. NODE_PATH=$(npm root -g))
  *
- * Output: docs/screenshots/<viewport>-<name>.png. Fails on any console error / page error.
+ * Output: docs/screenshots/<viewport>-<name>.png (or $OUT_DIR). Fails on any console error / page error.
  */
 const { chromium } = require('playwright')
 const path = require('node:path')
 
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:5173'
-const OUT = path.join(__dirname, '..', 'docs', 'screenshots')
+const OUT = process.env.OUT_DIR ? path.resolve(process.env.OUT_DIR) : path.join(__dirname, '..', 'docs', 'screenshots')
+require('node:fs').mkdirSync(OUT, { recursive: true })
 const VIEWPORTS = [
   { tag: 'desktop', width: 1440, height: 900, dpr: 1, touch: false },
   { tag: 'tablet', width: 1024, height: 768, dpr: 1, touch: false },
@@ -80,6 +81,51 @@ const VIEWPORTS = [
       await click(p.getByRole('radio', { name: /Map View/ }).or(p.getByRole('button', { name: /Map View/ })).first())
       await click(p.getByRole('button', { name: 'Present', exact: true }))
       await shot('presentation')
+      await p.keyboard.press('Escape')
+
+      // ── Step 2 features (not part of the step-1 baseline) ──────────────────────
+      await go('/map/demo-product-launch', 1000)
+      const nodeBox = async (t) => (await p.locator('.mm-node', { hasText: t }).first().boundingBox())
+      await p.evaluate(() => {
+        const s = window.__editor.getState()
+        const id = (t) => {
+          const n = Object.values(s.map.nodes).find((x) => x.text === t)
+          if (!n) throw new Error(`topic "${t}" not found; have: ${Object.values(s.map.nodes).map((x) => x.text).slice(0, 12).join(' | ')}`)
+          return n.id
+        }
+        const cid = s.addConnection(id('Pricing'), id('Brand story'))
+        window.__editor.getState().addBoundary([id('Marketing')])
+        window.__editor.getState().updateConnection(cid, { label: 'inspires', style: { dash: 'dashed' } })
+        window.__editor.getState().select(null)
+      })
+      await shot('feature-connection-boundary')
+      await click(p.locator('.mm-node', { hasText: 'Salaries' }).first())
+      await p.locator('.mm-node', { hasText: 'Tools' }).first().click({ modifiers: ['Shift'] })
+      await shot('feature-multi-select')
+      const ev = await nodeBox('Events')
+      const rm = await nodeBox('Roadmap')
+      await p.mouse.move(ev.x + ev.width / 2, ev.y + ev.height / 2)
+      await p.mouse.down()
+      await p.mouse.move(ev.x + ev.width / 2 + 20, ev.y + ev.height / 2 + 20, { steps: 4 })
+      await p.mouse.move(rm.x + rm.width / 2, rm.y + rm.height / 2, { steps: 12 })
+      await p.waitForTimeout(150)
+      await shot('feature-drag-and-drop')
+      await p.mouse.up()
+      await p.evaluate(() => window.__editor.getState().setLayout('org'))
+      await p.waitForTimeout(900)
+      await shot('feature-org-layout')
+
+      await go('/')
+      await click(p.getByRole('checkbox', { name: 'Select Product launch', exact: true }).first())
+      await click(p.getByRole('checkbox', { name: 'Select Weekly planning', exact: true }).first())
+      await shot('library-bulk-selection')
+      await p.keyboard.press('Escape')
+      await click(p.getByRole('button', { name: /^New/ }).first())
+      await click(p.getByRole('menuitem', { name: 'Mind map' }))
+      await shot('dialog-new-map-templates')
+      await p.keyboard.press('Escape')
+      await click(p.getByRole('button', { name: /Saved on this device/ }))
+      await shot('dialog-your-data')
     }
     await ctx.close()
   }
@@ -88,5 +134,5 @@ const VIEWPORTS = [
     console.error('Console errors:\n' + errors.join('\n'))
     process.exit(1)
   }
-  console.log('Screenshots written to docs/screenshots — no console errors.')
+  console.log(`Screenshots written to ${path.relative(process.cwd(), OUT) || '.'} — no console errors.`)
 })()

@@ -1,66 +1,12 @@
-import type { Folder, LayoutType, MapNode, MindMap, NodeIcon, NodeStyle, ThemeId } from '@/types'
-import { uid } from '@/utils/id'
-
-/** Compact tree notation used to author sample maps. */
-interface Spec {
-  t: string
-  c?: Spec[]
-  collapsed?: boolean
-  icon?: string
-  color?: string
-  style?: NodeStyle
-  id?: string
-}
-
-const n = (t: string, c?: Spec[], extra: Partial<Spec> = {}): Spec => ({ t, c, ...extra })
-
-function build(opts: {
-  id?: string
-  title: string
-  folderId?: string | null
-  favorite?: boolean
-  trashed?: boolean
-  layout?: LayoutType
-  themeId?: ThemeId
-  ageMinutes: number
-  root: Spec
-}): MindMap {
-  const nodes: Record<string, MapNode> = {}
-  const walk = (spec: Spec, parentId: string | null): string => {
-    const id = spec.id ?? uid('n')
-    const icon: NodeIcon | undefined = spec.icon ? { kind: 'emoji', value: spec.icon } : undefined
-    const node: MapNode = { id, parentId, text: spec.t, children: [] }
-    if (spec.collapsed) node.collapsed = true
-    if (spec.color) node.branchColor = spec.color
-    if (spec.style) node.style = spec.style
-    if (icon) node.icon = icon
-    nodes[id] = node
-    node.children = (spec.c ?? []).map((child) => walk(child, id))
-    return id
-  }
-  const rootId = walk(opts.root, null)
-  const updatedAt = Date.now() - opts.ageMinutes * 60_000
-  return {
-    id: opts.id ?? uid('m'),
-    title: opts.title,
-    folderId: opts.folderId ?? null,
-    favorite: opts.favorite ?? false,
-    trashedAt: opts.trashed ? updatedAt : null,
-    createdAt: updatedAt - 3 * 86_400_000,
-    updatedAt,
-    themeId: opts.themeId ?? 'classic',
-    layout: opts.layout ?? 'map',
-    rootId,
-    nodes,
-  }
-}
+import type { MindMap, MindMapFolder } from '@/types'
+import { buildMap as build, n } from './specBuilder'
 
 export const DEMO_MAP_ID = 'demo-product-launch'
 const F_WORK = 'folder-work'
 const F_PERSONAL = 'folder-personal'
 const F_WORK_Q1 = 'folder-work-q1'
 
-export function demoFolders(): Folder[] {
+export function demoFolders(): MindMapFolder[] {
   const now = Date.now()
   return [
     { id: F_WORK, name: 'Work', parentId: null, createdAt: now - 20 * 86_400_000, trashedAt: null },

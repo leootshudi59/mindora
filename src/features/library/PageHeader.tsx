@@ -15,9 +15,9 @@ export function PageHeader({ title, subtitle, trail, actions }: Props) {
   return (
     <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3 px-4 pt-6 pb-5 sm:px-8 sm:pt-8">
       <div className="min-w-0">
-        {trail ? (
+        {trail && trail.length > 0 ? (
           <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1 text-2xl leading-9 font-bold">
-            <Link to="/maps" className={trail.length ? 'text-ink-3 hover:text-ink' : ''}>
+            <Link to="/maps" className="text-ink-3 hover:text-ink">
               Mind maps
             </Link>
             {trail.map((f, i) => (

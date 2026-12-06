@@ -1,38 +1,58 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import type { Folder, MindMap } from '@/types'
-import { useLibraryStore } from '@/store/libraryStore'
+import type { MindMap, MindMapFolder } from '@/types'
+import { BACKUP_FORMAT, type LibraryBackup } from '@/features/export/importers'
+import { SCHEMA_VERSION } from '@/types'
+import { useLibraryStore, folderSubtreeIds } from '@/store/libraryStore'
+import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
+import { downloadText } from '@/utils/download'
 import { ConfirmDialog } from './dialogs/ConfirmDialog'
+import { DataDialog } from './dialogs/DataDialog'
 import { MoveDialog } from './dialogs/MoveDialog'
 import { NameDialog } from './dialogs/NameDialog'
 import { NewMapDialog } from './dialogs/NewMapDialog'
 
 type DialogState =
-  | { kind: 'newMap'; folderId: string | null }
+  | { kind: 'newMap'; folderId: string | null; templateId: string | null }
   | { kind: 'newFolder'; parentId: string | null }
   | { kind: 'renameMap'; map: MindMap }
-  | { kind: 'renameFolder'; folder: Folder }
-  | { kind: 'move'; map: MindMap }
+  | { kind: 'renameFolder'; folder: MindMapFolder }
+  | { kind: 'move'; maps: MindMap[] }
+  | { kind: 'moveFolder'; folder: MindMapFolder }
+  | { kind: 'data' }
   | { kind: 'confirm'; title: string; description: ReactNode; confirmLabel: string; onConfirm: () => void }
   | null
 
 export interface LibraryActions {
   openMap: (id: string) => void
-  newMap: (folderId?: string | null) => void
+  newMap: (folderId?: string | null, templateId?: string | null) => void
+  /** Creates a map from a template right away and opens it. */
+  newMapFromTemplate: (templateId: string, folderId?: string | null) => void
   newFolder: (parentId?: string | null) => void
   renameMap: (map: MindMap) => void
-  renameFolder: (folder: Folder) => void
+  renameFolder: (folder: MindMapFolder) => void
   moveMap: (map: MindMap) => void
+  moveFolder: (folder: MindMapFolder) => void
   duplicateMap: (map: MindMap) => void
   toggleFavorite: (map: MindMap) => void
   trashMap: (map: MindMap) => void
   restoreMap: (map: MindMap) => void
   deleteMapForever: (map: MindMap) => void
-  trashFolder: (folder: Folder) => void
-  restoreFolder: (folder: Folder) => void
-  deleteFolderForever: (folder: Folder) => void
+  trashFolder: (folder: MindMapFolder) => void
+  restoreFolder: (folder: MindMapFolder) => void
+  deleteFolderForever: (folder: MindMapFolder) => void
   emptyTrash: () => void
+  /** actions on the current multi-selection (`ids`) */
+  bulkMove: (ids: string[]) => void
+  bulkDuplicate: (ids: string[]) => void
+  bulkFavorite: (ids: string[], favorite: boolean) => void
+  bulkTrash: (ids: string[]) => void
+  bulkRestore: (ids: string[]) => void
+  bulkDelete: (ids: string[]) => void
+  bulkExport: (ids: string[]) => void
+  /** backup, restore, import */
+  openData: () => void
 }
 
 const Ctx = createContext<LibraryActions | null>(null)
@@ -43,6 +63,8 @@ export function useLibraryActions(): LibraryActions {
   return v
 }
 
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+
 /** Owns every library dialog and exposes the actions that open them. */
 export function LibraryActionsProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate()
@@ -51,14 +73,20 @@ export function LibraryActionsProvider({ children }: { children: ReactNode }) {
   const [dialog, setDialog] = useState<DialogState>(null)
   const close = useCallback(() => setDialog(null), [])
 
-  const actions = useMemo<LibraryActions>(
-    () => ({
+  const actions = useMemo<LibraryActions>(() => {
+    const mapsOf = (ids: string[]) => lib().maps.filter((m) => ids.includes(m.id))
+    const clear = () => useSelectionStore.getState().clear()
+    return {
       openMap: (id) => navigate(`/map/${id}`),
-      newMap: (folderId = null) => setDialog({ kind: 'newMap', folderId }),
+      newMap: (folderId = null, templateId = null) => setDialog({ kind: 'newMap', folderId, templateId }),
+      newMapFromTemplate: (templateId, folderId = null) => {
+        void lib().createMap({ title: 'Untitled mind map', folderId, templateId }).then((m) => navigate(`/map/${m.id}`))
+      },
       newFolder: (parentId = null) => setDialog({ kind: 'newFolder', parentId }),
       renameMap: (map) => setDialog({ kind: 'renameMap', map }),
       renameFolder: (folder) => setDialog({ kind: 'renameFolder', folder }),
-      moveMap: (map) => setDialog({ kind: 'move', map }),
+      moveMap: (map) => setDialog({ kind: 'move', maps: [map] }),
+      moveFolder: (folder) => setDialog({ kind: 'moveFolder', folder }),
       duplicateMap: (map) => {
         void lib().duplicateMap(map.id).then((copy) => copy && toast(`Created “${copy.title}”`))
       },
@@ -106,9 +134,58 @@ export function LibraryActionsProvider({ children }: { children: ReactNode }) {
           confirmLabel: 'Empty Trash',
           onConfirm: () => void lib().emptyTrash(),
         }),
-    }),
-    [navigate, lib, toast],
-  )
+
+      bulkMove: (ids) => setDialog({ kind: 'move', maps: mapsOf(ids) }),
+      bulkDuplicate: (ids) => {
+        void lib().duplicateMaps(ids).then((copies) => toast(`Created ${plural(copies.length, 'copy', 'copies')}`))
+        clear()
+      },
+      bulkFavorite: (ids, favorite) => {
+        void lib().setFavorite(ids, favorite)
+        toast(favorite ? `Added ${plural(ids.length, 'mind map')} to Favorites` : `Removed ${plural(ids.length, 'mind map')} from Favorites`)
+      },
+      bulkTrash: (ids) => {
+        void lib().trashMaps(ids)
+        clear()
+        toast(`Moved ${plural(ids.length, 'mind map')} to Trash`, { actionLabel: 'Undo', onAction: () => void lib().restoreMaps(ids) })
+      },
+      bulkRestore: (ids) => {
+        void lib().restoreMaps(ids)
+        clear()
+        toast(`Restored ${plural(ids.length, 'mind map')}`)
+      },
+      bulkDelete: (ids) =>
+        setDialog({
+          kind: 'confirm',
+          title: 'Delete permanently?',
+          description: `${plural(ids.length, 'mind map')} will be deleted for good. This can’t be undone.`,
+          confirmLabel: 'Delete permanently',
+          onConfirm: () => {
+            void lib().deleteMapsForever(ids)
+            clear()
+          },
+        }),
+      bulkExport: (ids) => {
+        const maps = mapsOf(ids)
+        const used = new Set<string>()
+        for (const m of maps) {
+          let f = m.folderId ? lib().folders.find((x) => x.id === m.folderId) : undefined
+          while (f) {
+            used.add(f.id)
+            f = f.parentId ? lib().folders.find((x) => x.id === f!.parentId) : undefined
+          }
+        }
+        const backup: LibraryBackup = { app: 'mindora', format: BACKUP_FORMAT, version: SCHEMA_VERSION, exportedAt: new Date().toISOString(), maps, folders: lib().folders.filter((f) => used.has(f.id)), revisions: [] }
+        downloadText(JSON.stringify(backup, null, 2), `mindora-${maps.length}-maps.json`, 'application/json')
+        toast(`Exported ${plural(maps.length, 'mind map')}`)
+      },
+      openData: () => setDialog({ kind: 'data' }),
+    }
+  }, [navigate, lib, toast])
+
+  const moving = dialog?.kind === 'move' ? dialog.maps : null
+  const movingFolders = dialog?.kind === 'moveFolder' ? new Set(folderSubtreeIds(lib().folders, dialog.folder.id)) : undefined
+  const sameFolder = (maps: MindMap[]) => (maps.length && maps.every((m) => m.folderId === maps[0]!.folderId) ? maps[0]!.folderId : undefined)
 
   return (
     <Ctx.Provider value={actions}>
@@ -116,9 +193,10 @@ export function LibraryActionsProvider({ children }: { children: ReactNode }) {
       <NewMapDialog
         open={dialog?.kind === 'newMap'}
         folderId={dialog?.kind === 'newMap' ? dialog.folderId : null}
+        templateId={dialog?.kind === 'newMap' ? dialog.templateId : null}
         onClose={close}
-        onSubmit={(title, folderId) => {
-          void lib().createMap({ title, folderId }).then((m) => navigate(`/map/${m.id}?new=1`))
+        onSubmit={(title, folderId, templateId) => {
+          void lib().createMap({ title, folderId, templateId }).then((m) => navigate(templateId ? `/map/${m.id}` : `/map/${m.id}?new=1`))
         }}
       />
       <NameDialog
@@ -155,17 +233,28 @@ export function LibraryActionsProvider({ children }: { children: ReactNode }) {
         }}
       />
       <MoveDialog
-        open={dialog?.kind === 'move'}
-        name={dialog?.kind === 'move' ? dialog.map.title : ''}
-        currentFolderId={dialog?.kind === 'move' ? dialog.map.folderId : null}
+        open={!!moving}
+        name={moving ? (moving.length === 1 ? moving[0]!.title : plural(moving.length, 'mind map')) : ''}
+        currentFolderId={moving ? sameFolder(moving) : null}
         onClose={close}
         onSubmit={(folderId) => {
-          if (dialog?.kind === 'move') {
-            void lib().moveMap(dialog.map.id, folderId)
-            toast('Moved')
-          }
+          if (!moving) return
+          void lib().moveMaps(moving.map((m) => m.id), folderId)
+          useSelectionStore.getState().clear()
+          toast('Moved')
         }}
       />
+      <MoveDialog
+        open={dialog?.kind === 'moveFolder'}
+        name={dialog?.kind === 'moveFolder' ? dialog.folder.name : ''}
+        currentFolderId={dialog?.kind === 'moveFolder' ? (dialog.folder.parentId ?? null) : null}
+        excludeIds={movingFolders}
+        onClose={close}
+        onSubmit={(parentId) => {
+          if (dialog?.kind === 'moveFolder') void lib().moveFolder(dialog.folder.id, parentId).then((ok) => toast(ok ? 'Moved' : 'A folder can’t be moved into itself'))
+        }}
+      />
+      <DataDialog open={dialog?.kind === 'data'} onClose={close} />
       <ConfirmDialog
         open={dialog?.kind === 'confirm'}
         title={dialog?.kind === 'confirm' ? dialog.title : ''}

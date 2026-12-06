@@ -1,18 +1,7 @@
-import type { ThemeId } from '@/types'
+import type { MindMapTheme, ThemeId } from '@/types'
 import { branchPalette } from '@/styles/tokens'
 
-export interface Theme {
-  id: ThemeId
-  name: string
-  canvas: string
-  /** Colours assigned to first-level branches, in order. */
-  palette: readonly string[]
-  rootFill: string
-  rootText: string
-  /** Text colour of unfilled (line) topics. */
-  subText: string
-  dark?: boolean
-}
+export type Theme = MindMapTheme
 
 export const themes: Theme[] = [
   { id: 'classic', name: 'Classic', canvas: '#f7f7fc', palette: branchPalette, rootFill: '#1f1e30', rootText: '#ffffff', subText: '#1f1e30' },

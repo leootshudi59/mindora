@@ -1,5 +1,6 @@
-import { Fragment } from 'react'
+import { Fragment, useEffect } from 'react'
 import type { Folder, MindMap } from '@/types'
+import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
 import { MapCard } from './MapCard'
 import { MapListHeader, MapRow } from './MapRow'
@@ -25,6 +26,11 @@ export function MapCollection({ maps, folders, showLocation, groupByDate, presor
   const view = useUiStore((s) => s.libraryView)
   const sort = useUiStore((s) => s.librarySort)
   const sorted = presorted ? maps : sortMaps(maps, groupByDate ? 'modified' : sort)
+  // tell the selection which maps are on screen, in order (Shift-click ranges, Select all)
+  const orderKey = sorted.map((m) => m.id).join(',')
+  useEffect(() => {
+    useSelectionStore.getState().setOrder(orderKey ? orderKey.split(',') : [])
+  }, [orderKey])
 
   const render = (list: MindMap[]) =>
     view === 'grid' ? (

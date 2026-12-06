@@ -1,10 +1,10 @@
-import type { LayoutType } from '@/types'
+import type { BranchLayout, MindMapLayout } from '@/types'
 import { MenuLabel } from '@/components/Menu'
 import { useEditorStore } from '@/store/editorStore'
 import { cn } from '@/utils/cn'
 
 interface Option {
-  value: LayoutType
+  value: MindMapLayout
   label: string
   hint: string
   diagram: React.ReactNode
@@ -60,17 +60,68 @@ const OPTIONS: Option[] = [
       </svg>
     ),
   },
+  {
+    value: 'list',
+    label: 'List',
+    hint: 'Indented list under each topic',
+    diagram: (
+      <svg viewBox="0 0 56 36" width="56" height="36" {...stroke}>
+        <rect x="6" y="4" width="14" height="8" rx="2.5" fill="currentColor" stroke="none" />
+        <path d="M11 12V30M11 19H24M11 30H24M24 19h22M24 30h16" />
+      </svg>
+    ),
+  },
+  {
+    value: 'manual',
+    label: 'Manual',
+    hint: 'Drag topics wherever you want',
+    diagram: (
+      <svg viewBox="0 0 56 36" width="56" height="36" {...stroke}>
+        <rect x="22" y="14" width="12" height="9" rx="3" fill="currentColor" stroke="none" />
+        <path d="M22 18C16 18 14 10 9 8M34 20C40 22 44 28 49 29" strokeDasharray="3 3" />
+        <rect x="3" y="3" width="10" height="7" rx="2" />
+        <rect x="44" y="26" width="10" height="7" rx="2" />
+      </svg>
+    ),
+  },
 ]
 
-/** Branch organisation picker — used by the top-left "Layout" button and the floating toolbar. */
-export function LayoutMenu({ onDone }: { onDone?: () => void }) {
-  const layout = useEditorStore((s) => s.map?.layout)
+const BRANCH_OPTIONS = OPTIONS.filter((o) => o.value === 'right' || o.value === 'left' || o.value === 'org' || o.value === 'list')
+
+/**
+ * Layout picker.
+ * - `scope="map"` (top-left button): the layout of the whole map.
+ * - `scope="branch"` (floating toolbar, a topic other than the central one): the layout of that branch only.
+ * Switching layout never deletes anything — manual positions and branch settings stay in the data.
+ */
+export function LayoutMenu({ onDone, scope = 'map' }: { onDone?: () => void; scope?: 'map' | 'branch' }) {
+  const mapLayout = useEditorStore((s) => s.map?.layout)
+  const selectedId = useEditorStore((s) => s.selectedId)
+  const branchLayout = useEditorStore((s) => (s.selectedId ? s.map?.nodes[s.selectedId]?.layout : undefined))
   const setLayout = useEditorStore((s) => s.setLayout)
+  const setBranchLayout = useEditorStore((s) => s.setBranchLayout)
+  const branch = scope === 'branch' && !!selectedId
+  const options = branch ? BRANCH_OPTIONS : OPTIONS
+  const current = branch ? (branchLayout ?? 'inherit') : mapLayout
   return (
-    <div className="w-[min(300px,100vw)] p-1.5" role="radiogroup" aria-label="Map layout">
-      <MenuLabel>Layout</MenuLabel>
-      {OPTIONS.map((o) => {
-        const on = layout === o.value
+    <div className="w-[min(300px,100vw)] p-1.5" role="radiogroup" aria-label={branch ? 'Branch layout' : 'Map layout'}>
+      <MenuLabel>{branch ? 'Layout of this branch' : 'Layout'}</MenuLabel>
+      {branch && (
+        <button
+          type="button"
+          role="radio"
+          aria-checked={current === 'inherit'}
+          className={cn('mb-0.5 flex w-full items-center rounded-sm px-3 py-2 text-left text-sm font-semibold transition-colors duration-[120ms]', current === 'inherit' ? 'bg-brand-50 text-brand' : 'text-ink hover:bg-surface-1')}
+          onClick={() => {
+            setBranchLayout(undefined)
+            onDone?.()
+          }}
+        >
+          Same as the map
+        </button>
+      )}
+      {options.map((o) => {
+        const on = current === o.value
         return (
           <button
             key={o.value}
@@ -79,7 +130,8 @@ export function LayoutMenu({ onDone }: { onDone?: () => void }) {
             aria-checked={on}
             className={cn('flex w-full items-center gap-3 rounded-sm p-2 text-left transition-colors duration-[120ms]', on ? 'bg-brand-50 text-brand' : 'text-ink hover:bg-surface-1')}
             onClick={() => {
-              setLayout(o.value)
+              if (branch) setBranchLayout(o.value as BranchLayout)
+              else setLayout(o.value)
               onDone?.()
             }}
           >

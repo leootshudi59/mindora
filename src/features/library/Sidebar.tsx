@@ -6,6 +6,7 @@ import { IconButton } from '@/components/IconButton'
 import { Logo } from '@/components/Logo'
 import { useLibraryStore } from '@/store/libraryStore'
 import { cn } from '@/utils/cn'
+import { useLibraryActions } from './LibraryActions'
 import { NewMenu } from './NewMenu'
 import { folderChain, sortFolders } from './utils'
 
@@ -69,6 +70,7 @@ interface Props {
 }
 
 export function Sidebar({ drawer, open, onClose }: Props) {
+  const actions = useLibraryActions()
   const folders = useLibraryStore((s) => s.folders)
   const folderMatch = useMatch('/maps/folder/:folderId')
   const activeId = folderMatch?.params.folderId ?? null
@@ -103,10 +105,10 @@ export function Sidebar({ drawer, open, onClose }: Props) {
       </nav>
       <div className="shrink-0 border-t border-line px-3 py-2">
         <NavItem to="/trash" icon={<Trash2 size={20} />} label="Trash" />
-        <p className="m-0 mt-1 flex items-center gap-2 px-3 pb-1 text-xs leading-4 text-ink-3">
+        <button type="button" onClick={() => actions.openData()} className="m-0 mt-1 flex w-full items-center gap-2 rounded-sm px-3 pb-1 text-left text-xs leading-4 text-ink-3 hover:text-ink hover:underline" aria-label="Saved on this device — backup, restore and import">
           <HardDrive size={14} className="shrink-0" />
           Saved on this device
-        </p>
+        </button>
       </div>
     </div>
   )

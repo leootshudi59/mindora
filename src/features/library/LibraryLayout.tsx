@@ -4,6 +4,8 @@ import { SearchX } from 'lucide-react'
 import { EmptyState } from '@/components/EmptyState'
 import { Toaster } from '@/components/Toaster'
 import { useLibraryStore } from '@/store/libraryStore'
+import { useSelectionStore } from '@/store/selectionStore'
+import { BulkBar } from './BulkBar'
 import { LibraryActionsProvider } from './LibraryActions'
 import { MapCollection } from './MapCollection'
 import { PageHeader } from './PageHeader'
@@ -25,6 +27,22 @@ export function LibraryLayout() {
     void load()
   }, [load])
   useEffect(() => setDrawer(false), [pathname])
+  // a selection belongs to the page it was made on
+  useEffect(() => useSelectionStore.getState().clear(), [pathname])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable="true"]')) return
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
+      const st = useSelectionStore.getState()
+      if (e.key === 'Escape' && st.ids.length) st.clear()
+      else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a' && st.order.length) {
+        e.preventDefault()
+        st.selectAll()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   const q = query.trim().toLowerCase()
   const results = q ? maps.filter((m) => !m.trashedAt && m.title.toLowerCase().includes(q)) : []
@@ -54,6 +72,7 @@ export function LibraryLayout() {
           </main>
         </div>
       </div>
+      <BulkBar />
       <Toaster />
     </LibraryActionsProvider>
   )

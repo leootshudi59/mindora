@@ -1,15 +1,19 @@
 import { create } from 'zustand'
-import type { Folder, MindMap } from '@/types'
-import { ensureSeeded, folderRepository, mapRepository } from '@/services/mapRepository'
+import type { MindMap, MindMapFolder } from '@/types'
+import { applyBackup, type RestoreResult } from '@/services/backup'
+import { describeStorageError, ensureSeeded, folderRepository, mapRepository } from '@/services/mapRepository'
+import { getTemplate, instantiateTemplate } from '@/services/templates'
+import type { LibraryBackup } from '@/features/export/importers'
 import { uid } from '@/utils/id'
 import { cloneMap, createEmptyMap } from '@/utils/tree'
+import { useUiStore } from './uiStore'
 
 interface LibraryState {
   maps: MindMap[]
-  folders: Folder[]
+  folders: MindMapFolder[]
   loaded: boolean
   load: () => Promise<void>
-  createMap: (init: { title: string; folderId: string | null }) => Promise<MindMap>
+  createMap: (init: { title: string; folderId: string | null; templateId?: string | null }) => Promise<MindMap>
   renameMap: (id: string, title: string) => Promise<void>
   duplicateMap: (id: string) => Promise<MindMap | undefined>
   moveMap: (id: string, folderId: string | null) => Promise<void>
@@ -17,16 +21,26 @@ interface LibraryState {
   trashMap: (id: string) => Promise<void>
   restoreMap: (id: string) => Promise<void>
   deleteMapForever: (id: string) => Promise<void>
-  createFolder: (name: string, parentId: string | null) => Promise<Folder>
+  /** bulk versions — one state update, one transaction */
+  moveMaps: (ids: string[], folderId: string | null) => Promise<void>
+  trashMaps: (ids: string[]) => Promise<void>
+  restoreMaps: (ids: string[]) => Promise<void>
+  deleteMapsForever: (ids: string[]) => Promise<void>
+  duplicateMaps: (ids: string[]) => Promise<MindMap[]>
+  setFavorite: (ids: string[], favorite: boolean) => Promise<void>
+  createFolder: (name: string, parentId: string | null) => Promise<MindMapFolder>
   renameFolder: (id: string, name: string) => Promise<void>
+  moveFolder: (id: string, parentId: string | null) => Promise<boolean>
   trashFolder: (id: string) => Promise<void>
   restoreFolder: (id: string) => Promise<void>
   deleteFolderForever: (id: string) => Promise<void>
   emptyTrash: () => Promise<void>
+  importMaps: (maps: MindMap[], folderId: string | null) => Promise<void>
+  restoreBackup: (backup: LibraryBackup, mode: 'merge' | 'replace') => Promise<RestoreResult | null>
 }
 
 /** ids of a folder and all of its descendant folders */
-export function folderSubtreeIds(folders: Folder[], id: string): string[] {
+export function folderSubtreeIds(folders: MindMapFolder[], id: string): string[] {
   const out = [id]
   for (let i = 0; i < out.length; i++) {
     for (const f of folders) if (f.parentId === out[i]) out.push(f.id)
@@ -35,12 +49,40 @@ export function folderSubtreeIds(folders: Folder[], id: string): string[] {
 }
 
 export const useLibraryStore = create<LibraryState>((set, get) => {
-  const patchMap = async (id: string, patch: Partial<MindMap>, touch = true) => {
-    const cur = get().maps.find((m) => m.id === id)
-    if (!cur) return
-    const next = { ...cur, ...patch, ...(touch ? { updatedAt: Date.now() } : {}) }
-    set((s) => ({ maps: s.maps.map((m) => (m.id === id ? next : m)) }))
-    await mapRepository.put(next)
+  /**
+   * Runs a persistence step. The UI is updated optimistically; if IndexedDB refuses the write
+   * (quota, blocked storage…) the user is told why and the list is re-read so it never shows
+   * something that was not saved.
+   */
+  const persist = async (work: () => Promise<unknown>): Promise<boolean> => {
+    try {
+      await work()
+      return true
+    } catch (e) {
+      useUiStore.getState().toast(describeStorageError(e), { duration: 9000 })
+      try {
+        const [maps, folders] = await Promise.all([mapRepository.all(), folderRepository.all()])
+        set({ maps, folders })
+      } catch {
+        /* storage entirely unavailable: keep the in-memory state */
+      }
+      return false
+    }
+  }
+
+  const patchMaps = async (ids: string[], patch: (m: MindMap) => Partial<MindMap>, touch = true) => {
+    const want = new Set(ids)
+    const now = Date.now()
+    const changed: MindMap[] = []
+    const maps = get().maps.map((m) => {
+      if (!want.has(m.id)) return m
+      const next = { ...m, ...patch(m), ...(touch ? { updatedAt: now } : {}) }
+      changed.push(next)
+      return next
+    })
+    if (!changed.length) return
+    set({ maps })
+    await persist(() => mapRepository.bulkPut(changed))
   }
 
   return {
@@ -54,42 +96,53 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
       set({ maps, folders, loaded: true })
     },
 
-    createMap: async ({ title, folderId }) => {
-      const map = createEmptyMap({ title, folderId })
+    createMap: async ({ title, folderId, templateId }) => {
+      const tpl = templateId ? getTemplate(templateId) : undefined
+      const map = tpl ? instantiateTemplate(tpl, { title: title === 'Untitled mind map' ? tpl.name : title, folderId }) : createEmptyMap({ title, folderId })
       set((s) => ({ maps: [map, ...s.maps] }))
-      await mapRepository.put(map)
+      await persist(() => mapRepository.put(map))
       return map
     },
 
-    renameMap: (id, title) => patchMap(id, { title: title.trim() || 'Untitled mind map' }),
+    renameMap: (id, title) => patchMaps([id], () => ({ title: title.trim() || 'Untitled mind map' })),
 
-    duplicateMap: async (id) => {
-      const src = get().maps.find((m) => m.id === id)
-      if (!src) return undefined
-      const copy = cloneMap(src)
-      set((s) => ({ maps: [copy, ...s.maps] }))
-      await mapRepository.put(copy)
-      return copy
+    duplicateMap: async (id) => (await get().duplicateMaps([id]))[0],
+    duplicateMaps: async (ids) => {
+      const copies = ids.map((id) => get().maps.find((m) => m.id === id)).filter((m): m is MindMap => !!m).map((m) => cloneMap(m))
+      if (!copies.length) return []
+      set((s) => ({ maps: [...copies, ...s.maps] }))
+      await persist(() => mapRepository.bulkPut(copies))
+      return copies
     },
 
-    moveMap: (id, folderId) => patchMap(id, { folderId }, false),
-    toggleFavorite: (id) => patchMap(id, { favorite: !get().maps.find((m) => m.id === id)?.favorite }, false),
-    trashMap: (id) => patchMap(id, { trashedAt: Date.now() }, false),
-    restoreMap: async (id) => {
-      const m = get().maps.find((x) => x.id === id)
+    moveMap: (id, folderId) => patchMaps([id], () => ({ folderId }), false),
+    moveMaps: (ids, folderId) => patchMaps(ids, () => ({ folderId }), false),
+    toggleFavorite: (id) => patchMaps([id], (m) => ({ favorite: !m.favorite }), false),
+    setFavorite: (ids, favorite) => patchMaps(ids, () => ({ favorite }), false),
+    trashMap: (id) => patchMaps([id], () => ({ trashedAt: Date.now() }), false),
+    trashMaps: (ids) => patchMaps(ids, () => ({ trashedAt: Date.now() }), false),
+    restoreMap: (id) => get().restoreMaps([id]),
+    restoreMaps: (ids) =>
       // a map restored from a trashed folder goes back to the library root
-      const parent = m?.folderId ? get().folders.find((f) => f.id === m.folderId) : undefined
-      await patchMap(id, { trashedAt: null, ...(parent && parent.trashedAt ? { folderId: null } : {}) }, false)
-    },
-    deleteMapForever: async (id) => {
-      set((s) => ({ maps: s.maps.filter((m) => m.id !== id) }))
-      await mapRepository.remove([id])
+      patchMaps(
+        ids,
+        (m) => {
+          const parent = m.folderId ? get().folders.find((f) => f.id === m.folderId) : undefined
+          return { trashedAt: null, ...(parent && parent.trashedAt ? { folderId: null } : {}) }
+        },
+        false,
+      ),
+    deleteMapForever: (id) => get().deleteMapsForever([id]),
+    deleteMapsForever: async (ids) => {
+      const gone = new Set(ids)
+      set((s) => ({ maps: s.maps.filter((m) => !gone.has(m.id)) }))
+      await persist(() => mapRepository.remove(ids))
     },
 
     createFolder: async (name, parentId) => {
-      const folder: Folder = { id: uid('f'), name: name.trim() || 'New folder', parentId, createdAt: Date.now(), trashedAt: null }
+      const folder: MindMapFolder = { id: uid('f'), name: name.trim() || 'New folder', parentId, createdAt: Date.now(), trashedAt: null }
       set((s) => ({ folders: [...s.folders, folder] }))
-      await folderRepository.put(folder)
+      await persist(() => folderRepository.put(folder))
       return folder
     },
     renameFolder: async (id, name) => {
@@ -97,7 +150,16 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
       if (!cur) return
       const next = { ...cur, name: name.trim() || cur.name }
       set((s) => ({ folders: s.folders.map((f) => (f.id === id ? next : f)) }))
-      await folderRepository.put(next)
+      await persist(() => folderRepository.put(next))
+    },
+    /** Moves a folder under another one (or to the root). Refuses to move a folder into itself or its own subfolders. */
+    moveFolder: async (id, parentId) => {
+      const cur = get().folders.find((f) => f.id === id)
+      if (!cur || (cur.parentId ?? null) === parentId) return false
+      if (parentId && folderSubtreeIds(get().folders, id).includes(parentId)) return false
+      const next = { ...cur, parentId }
+      set((s) => ({ folders: s.folders.map((f) => (f.id === id ? next : f)) }))
+      return persist(() => folderRepository.put(next))
     },
     trashFolder: async (id) => {
       const ids = new Set(folderSubtreeIds(get().folders, id))
@@ -105,24 +167,22 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
       const folders = get().folders.map((f) => (ids.has(f.id) && !f.trashedAt ? { ...f, trashedAt: now } : f))
       const maps = get().maps.map((m) => (m.folderId && ids.has(m.folderId) && !m.trashedAt ? { ...m, trashedAt: now } : m))
       set({ folders, maps })
-      await Promise.all([folderRepository.bulkPut(folders.filter((f) => ids.has(f.id))), mapRepository.bulkPut(maps.filter((m) => m.folderId && ids.has(m.folderId)))])
+      await persist(() => Promise.all([folderRepository.bulkPut(folders.filter((f) => ids.has(f.id))), mapRepository.bulkPut(maps.filter((m) => m.folderId && ids.has(m.folderId)))]))
     },
     restoreFolder: async (id) => {
       const ids = new Set(folderSubtreeIds(get().folders, id))
       const target = get().folders.find((f) => f.id === id)
       const parentTrashed = target?.parentId ? get().folders.find((f) => f.id === target.parentId)?.trashedAt : null
-      const folders = get().folders.map((f) =>
-        ids.has(f.id) ? { ...f, trashedAt: null, ...(f.id === id && parentTrashed ? { parentId: null } : {}) } : f,
-      )
+      const folders = get().folders.map((f) => (ids.has(f.id) ? { ...f, trashedAt: null, ...(f.id === id && parentTrashed ? { parentId: null } : {}) } : f))
       const maps = get().maps.map((m) => (m.folderId && ids.has(m.folderId) ? { ...m, trashedAt: null } : m))
       set({ folders, maps })
-      await Promise.all([folderRepository.bulkPut(folders.filter((f) => ids.has(f.id))), mapRepository.bulkPut(maps.filter((m) => m.folderId && ids.has(m.folderId)))])
+      await persist(() => Promise.all([folderRepository.bulkPut(folders.filter((f) => ids.has(f.id))), mapRepository.bulkPut(maps.filter((m) => m.folderId && ids.has(m.folderId)))]))
     },
     deleteFolderForever: async (id) => {
       const ids = new Set(folderSubtreeIds(get().folders, id))
       const delMaps = get().maps.filter((m) => m.folderId && ids.has(m.folderId)).map((m) => m.id)
       set((s) => ({ folders: s.folders.filter((f) => !ids.has(f.id)), maps: s.maps.filter((m) => !delMaps.includes(m.id)) }))
-      await Promise.all([folderRepository.remove([...ids]), mapRepository.remove(delMaps)])
+      await persist(() => Promise.all([folderRepository.remove([...ids]), mapRepository.remove(delMaps)]))
     },
 
     emptyTrash: async () => {
@@ -130,7 +190,23 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
       const delMaps = maps.filter((m) => m.trashedAt).map((m) => m.id)
       const delFolders = folders.filter((f) => f.trashedAt).map((f) => f.id)
       set({ maps: maps.filter((m) => !m.trashedAt), folders: folders.filter((f) => !f.trashedAt) })
-      await Promise.all([mapRepository.remove(delMaps), folderRepository.remove(delFolders)])
+      await persist(() => Promise.all([mapRepository.remove(delMaps), folderRepository.remove(delFolders)]))
+    },
+
+    importMaps: async (imported, folderId) => {
+      const maps = imported.map((m) => ({ ...m, folderId }))
+      set((s) => ({ maps: [...maps, ...s.maps] }))
+      await persist(() => mapRepository.bulkPut(maps))
+    },
+    restoreBackup: async (backup, mode) => {
+      try {
+        const res = await applyBackup(backup, mode)
+        await get().load()
+        return res
+      } catch (e) {
+        useUiStore.getState().toast(`${describeStorageError(e)} Nothing was changed.`, { duration: 9000 })
+        return null
+      }
     },
   }
 })

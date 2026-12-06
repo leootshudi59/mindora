@@ -1,9 +1,10 @@
 import { memo, useRef } from 'react'
 import { Link } from 'react-router-dom'
-import { MoreHorizontal, Star } from 'lucide-react'
+import { Check, MoreHorizontal, Star } from 'lucide-react'
 import type { MindMap } from '@/types'
 import { IconButton } from '@/components/IconButton'
 import { useMenu } from '@/hooks/useMenu'
+import { useSelectionStore } from '@/store/selectionStore'
 import { cn } from '@/utils/cn'
 import { relativeTime } from '@/utils/date'
 import { useLibraryActions } from './LibraryActions'
@@ -23,6 +24,13 @@ export const MapCard = memo(function MapCard({ map, location }: Props) {
   const menu = useMenu()
   const moreRef = useRef<HTMLButtonElement>(null)
   const trashed = map.trashedAt !== null
+  const selected = useSelectionStore((s) => s.ids.includes(map.id))
+  const selecting = useSelectionStore((s) => s.ids.length > 0)
+  const select = (e: { shiftKey: boolean }) => {
+    const st = useSelectionStore.getState()
+    if (e.shiftKey) st.range(map.id)
+    else st.toggle(map.id)
+  }
   const stamp = trashed ? `Deleted ${relativeTime(map.trashedAt!)}` : `Edited ${relativeTime(map.updatedAt)}`
 
   const body = (
@@ -47,21 +55,49 @@ export const MapCard = memo(function MapCard({ map, location }: Props) {
 
   return (
     <div
-      className="group relative rounded-md bg-surface shadow-card transition-shadow duration-[180ms] ease-mm hover:shadow-[var(--mm-shadow-card-hover)] focus-within:shadow-[var(--mm-shadow-card-hover)]"
+      data-selected={selected ? 'true' : undefined}
+      className={cn('group relative rounded-md bg-surface shadow-card transition-shadow duration-[180ms] ease-mm hover:shadow-[var(--mm-shadow-card-hover)] focus-within:shadow-[var(--mm-shadow-card-hover)]', selected && 'shadow-[0_0_0_2px_var(--mm-brand)] hover:shadow-[0_0_0_2px_var(--mm-brand)]')}
       onContextMenu={(e) => {
         e.preventDefault()
         menu.openAt(e.clientX, e.clientY)
       }}
     >
       {trashed ? (
-        <button type="button" className="block w-full overflow-hidden rounded-md text-left" onClick={() => menu.openFrom(moreRef.current!)} aria-label={`${map.title} — actions`}>
+        <button type="button" className="block w-full overflow-hidden rounded-md text-left" onClick={(e) => (selecting || e.shiftKey || e.metaKey || e.ctrlKey ? select(e) : menu.openFrom(moreRef.current!))} aria-label={`${map.title} — actions`}>
           {body}
         </button>
       ) : (
-        <Link to={`/map/${map.id}`} className="block overflow-hidden rounded-md" aria-label={`Open ${map.title}`}>
+        <Link
+          to={`/map/${map.id}`}
+          className="block overflow-hidden rounded-md"
+          aria-label={`Open ${map.title}`}
+          onClick={(e) => {
+            // while a selection exists (or with a modifier key) a click selects instead of opening
+            if (selecting || e.shiftKey || e.metaKey || e.ctrlKey) {
+              e.preventDefault()
+              select(e)
+            }
+          }}
+        >
           {body}
         </Link>
       )}
+      <div className="pointer-events-none absolute inset-x-0 top-0 aspect-[16/10]">
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={selected}
+          aria-label={`Select ${map.title}`}
+          onClick={(e) => select(e)}
+          className={cn(
+            'pointer-events-auto absolute bottom-2 left-2 flex size-[22px] items-center justify-center rounded-sm border-2 transition-opacity duration-[120ms]',
+            selected ? 'border-brand bg-brand text-white opacity-100' : 'border-ink-3 bg-surface text-transparent hover:border-brand',
+            !selected && !selecting && 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100',
+          )}
+        >
+          <Check size={14} strokeWidth={3.25} />
+        </button>
+      </div>
 
       {!trashed && (
         <button

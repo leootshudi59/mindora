@@ -1,30 +1,57 @@
-import type { MapNode, MindMap } from '@/types'
+import type { MindMap, MindMapBoundary, MindMapConnection, MindMapNode, ThemeId, MindMapLayout } from '@/types'
+import { SCHEMA_VERSION } from '@/types'
 import { uid } from './id'
 
-export type NodeMap = Record<string, MapNode>
+export type NodeMap = Record<string, MindMapNode>
 
-/** Depth of a node (root = 0). */
+/** The structural part of a map that operations read and rewrite. */
+export interface Doc {
+  rootId: string
+  nodes: NodeMap
+  connections: MindMapConnection[]
+  boundaries: MindMapBoundary[]
+}
+
+export const docOf = (m: Pick<MindMap, 'rootId' | 'nodes' | 'connections' | 'boundaries'>): Doc => ({
+  rootId: m.rootId,
+  nodes: m.nodes,
+  connections: m.connections,
+  boundaries: m.boundaries,
+})
+
+/** Depth of a node inside its own tree (root and floating topics = 0). Iterative, safe on malformed input. */
 export function depthOf(nodes: NodeMap, id: string): number {
   let d = 0
   let cur = nodes[id]
-  while (cur && cur.parentId) {
+  const seen = new Set<string>()
+  while (cur && cur.parentId && !seen.has(cur.id)) {
+    seen.add(cur.id)
     d++
     cur = nodes[cur.parentId]
   }
   return d
 }
 
-/** Ancestors from the node's parent up to the root. */
+/** Ancestors from the node's parent up to the top of its tree. */
 export function ancestorsOf(nodes: NodeMap, id: string): string[] {
   const out: string[] = []
+  const seen = new Set<string>([id])
   let cur = nodes[id]
-  while (cur && cur.parentId) {
+  while (cur && cur.parentId && !seen.has(cur.parentId)) {
+    seen.add(cur.parentId)
     out.push(cur.parentId)
     cur = nodes[cur.parentId]
   }
   return out
 }
 
+/** Top of the tree a node belongs to: the central topic or a floating topic. */
+export function treeRootOf(nodes: NodeMap, id: string): string {
+  const a = ancestorsOf(nodes, id)
+  return a.length ? a[a.length - 1]! : id
+}
+
+/** All descendants (any depth), in no particular order. Collapsed state is ignored. */
 export function descendantsOf(nodes: NodeMap, id: string): string[] {
   const out: string[] = []
   const stack = [...(nodes[id]?.children ?? [])]
@@ -32,7 +59,7 @@ export function descendantsOf(nodes: NodeMap, id: string): string[] {
     const cur = stack.pop()!
     out.push(cur)
     const n = nodes[cur]
-    if (n) stack.push(...n.children)
+    if (n) for (const c of n.children) stack.push(c)
   }
   return out
 }
@@ -41,42 +68,93 @@ export function countDescendants(nodes: NodeMap, id: string): number {
   return descendantsOf(nodes, id).length
 }
 
-/** Depth-first (document) order, honouring nothing — used by outline / export. */
-export function dfsOrder(nodes: NodeMap, rootId: string, includeCollapsed = true): string[] {
+/** True when `id` lies in the subtree of `ancestorId` (or is that node itself). */
+export function isInSubtree(nodes: NodeMap, ancestorId: string, id: string): boolean {
+  if (ancestorId === id) return true
+  return ancestorsOf(nodes, id).includes(ancestorId)
+}
+
+/** Drops ids that are descendants of another id of the list (keeps the top-most ones, in document order). */
+export function topLevelIds(nodes: NodeMap, ids: readonly string[]): string[] {
+  const set = new Set(ids)
+  const out: string[] = []
+  for (const id of ids) {
+    if (!nodes[id]) continue
+    let covered = false
+    for (const a of ancestorsOf(nodes, id)) {
+      if (set.has(a)) {
+        covered = true
+        break
+      }
+    }
+    if (!covered && !out.includes(id)) out.push(id)
+  }
+  return out
+}
+
+/** Floating topics (independent trees) in display order. */
+export function floatingIds(nodes: NodeMap, rootId: string): string[] {
+  const out: string[] = []
+  for (const id in nodes) {
+    const n = nodes[id]!
+    if (n.parentId === null && id !== rootId) out.push(id)
+  }
+  return out.sort((a, b) => nodes[a]!.order - nodes[b]!.order || (a < b ? -1 : 1))
+}
+
+/** Roots of every tree of the map: the central topic first, then the floating topics. */
+export function treeRoots(nodes: NodeMap, rootId: string): string[] {
+  return [rootId, ...floatingIds(nodes, rootId)]
+}
+
+/** Depth-first (document) order across all trees. `includeCollapsed=false` skips hidden descendants. */
+export function dfsOrder(nodes: NodeMap, rootId: string, includeCollapsed = true, includeFloating = true): string[] {
   const out: string[] = []
   const walk = (id: string) => {
     const n = nodes[id]
     if (!n) return
     out.push(id)
     if (!includeCollapsed && n.collapsed) return
-    n.children.forEach(walk)
+    for (const c of n.children) walk(c)
   }
   walk(rootId)
+  if (includeFloating) for (const f of floatingIds(nodes, rootId)) walk(f)
   return out
 }
 
-/** Deep-copy a subtree with fresh ids. Returns the new nodes and the new subtree root id. */
-export function cloneSubtree(nodes: NodeMap, id: string, newParentId: string | null): { rootId: string; nodes: NodeMap } {
+export const nodeCount = (nodes: NodeMap): number => Object.keys(nodes).length
+
+export function createNode(parentId: string | null, text = '', order = 0): MindMapNode {
+  return { id: uid('n'), parentId, order, text, children: [], layoutMode: 'auto' }
+}
+
+/** Deep-copy a subtree with fresh ids. Returns the new nodes, the new subtree root id and the id mapping. */
+export function cloneSubtree(nodes: NodeMap, id: string, newParentId: string | null): { rootId: string; nodes: NodeMap; idMap: Map<string, string> } {
   const out: NodeMap = {}
-  const copy = (srcId: string, parentId: string | null): string => {
+  const idMap = new Map<string, string>()
+  const copy = (srcId: string, parentId: string | null, order: number): string => {
     const src = nodes[srcId]!
     const newId = uid('n')
-    out[newId] = { ...src, id: newId, parentId, children: [] }
-    out[newId]!.children = src.children.map((c) => copy(c, newId))
+    idMap.set(srcId, newId)
+    const node: MindMapNode = { ...src, id: newId, parentId, order, children: [] }
+    if (src.position) node.position = { ...src.position }
+    if (src.style) node.style = { ...src.style, ...(src.style.line ? { line: { ...src.style.line } } : {}) }
+    if (src.icon) node.icon = { ...src.icon }
+    out[newId] = node
+    node.children = src.children.filter((c) => nodes[c]).map((c, i) => copy(c, newId, i))
     return newId
   }
-  const rootId = copy(id, newParentId)
-  return { rootId, nodes: out }
+  const rootId = copy(id, newParentId, 0)
+  return { rootId, nodes: out, idMap }
 }
 
-export function createNode(parentId: string | null, text = ''): MapNode {
-  return { id: uid('n'), parentId, text, children: [] }
-}
-
-export function createEmptyMap(init: Partial<Pick<MindMap, 'title' | 'folderId' | 'themeId' | 'layout'>> = {}): MindMap {
+export function createEmptyMap(
+  init: Partial<Pick<MindMap, 'title' | 'folderId' | 'themeId' | 'layout'>> & { rootText?: string } = {},
+): MindMap {
   const now = Date.now()
-  const root = createNode(null, init.title && init.title !== 'Untitled mind map' ? init.title : 'Central topic')
+  const root = createNode(null, init.rootText ?? (init.title && init.title !== 'Untitled mind map' ? init.title : 'Central topic'))
   return {
+    schemaVersion: SCHEMA_VERSION,
     id: uid('m'),
     title: init.title?.trim() || 'Untitled mind map',
     folderId: init.folderId ?? null,
@@ -84,15 +162,31 @@ export function createEmptyMap(init: Partial<Pick<MindMap, 'title' | 'folderId' 
     trashedAt: null,
     createdAt: now,
     updatedAt: now,
-    themeId: init.themeId ?? 'classic',
-    layout: init.layout ?? 'map',
+    themeId: (init.themeId ?? 'classic') as ThemeId,
+    layout: (init.layout ?? 'map') as MindMapLayout,
     rootId: root.id,
     nodes: { [root.id]: root },
+    connections: [],
+    boundaries: [],
   }
 }
 
-export function cloneMap(map: MindMap): MindMap {
-  const { rootId, nodes } = cloneSubtree(map.nodes, map.rootId, null)
+/** Duplicates a whole map (fresh ids everywhere, connections and boundaries remapped). */
+export function cloneMap(map: MindMap, title = `${map.title} (copy)`): MindMap {
   const now = Date.now()
-  return { ...map, id: uid('m'), title: `${map.title} (copy)`, rootId, nodes, favorite: false, trashedAt: null, createdAt: now, updatedAt: now }
+  const idMap = new Map<string, string>()
+  const nodes: NodeMap = {}
+  for (const root of [map.rootId, ...floatingIds(map.nodes, map.rootId)]) {
+    const c = cloneSubtree(map.nodes, root, null)
+    Object.assign(nodes, c.nodes)
+    c.idMap.forEach((v, k) => idMap.set(k, v))
+  }
+  const rootId = idMap.get(map.rootId)!
+  const connections = map.connections
+    .filter((c) => idMap.has(c.fromId) && idMap.has(c.toId))
+    .map((c) => ({ ...c, id: uid('c'), fromId: idMap.get(c.fromId)!, toId: idMap.get(c.toId)! }))
+  const boundaries = map.boundaries
+    .map((b) => ({ ...b, id: uid('b'), nodeIds: b.nodeIds.map((n) => idMap.get(n)).filter((n): n is string => !!n) }))
+    .filter((b) => b.nodeIds.length)
+  return { ...map, id: uid('m'), title, rootId, nodes, connections, boundaries, favorite: false, trashedAt: null, createdAt: now, updatedAt: now }
 }
