@@ -87,6 +87,8 @@ export interface MeasureInput {
   padX: number
   padY: number
   hasIcon: boolean
+  /** extra room on the right for the note / link indicators (px) */
+  extraRight?: number
 }
 
 export interface Measured {
@@ -101,7 +103,7 @@ const MIN_H: Record<NodeKind, number> = { root: 52, main: 36, sub: 28 }
 
 export function measureNode(i: MeasureInput): Measured {
   const m = nodeMetrics[i.kind]
-  const iconW = i.hasIcon ? nodeMetrics.iconSize + 8 : 0
+  const iconW = (i.hasIcon ? nodeMetrics.iconSize + 8 : 0) + (i.extraRight ?? 0)
   const maxText = m.maxWidth - i.padX * 2 - iconW
   const { lines, width } = wrapText(i.text, maxText, i.fontSize, i.weight, i.italic)
   const tw = Math.ceil(width) + 2

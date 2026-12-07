@@ -4,9 +4,13 @@ import { BrowserRouter } from 'react-router-dom'
 import { App } from './App'
 import './styles/index.css'
 import { useEditorStore } from './store/editorStore'
+import { useLibraryStore } from './store/libraryStore'
+import { db } from './services/db'
 
-// dev-only handle for debugging / automated checks
-if (import.meta.env.DEV) (window as unknown as { __editor: typeof useEditorStore }).__editor = useEditorStore
+// Dev-only handles used by the automated tests (never shipped in production builds).
+if (import.meta.env.DEV) {
+  Object.assign(window, { __editor: useEditorStore, __library: useLibraryStore, __db: db })
+}
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

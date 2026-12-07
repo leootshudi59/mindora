@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { Network, Plus } from 'lucide-react'
 import { Button } from '@/components/Button'
@@ -7,7 +8,10 @@ import { MapCard } from '@/features/library/MapCard'
 import { GRID } from '@/features/library/MapCollection'
 import { PageHeader } from '@/features/library/PageHeader'
 import { folderPath, sortMaps } from '@/features/library/utils'
+import { TemplateCard } from '@/features/library/TemplateCard'
+import { templates } from '@/services/templates'
 import { useLibraryStore } from '@/store/libraryStore'
+import { useSelectionStore } from '@/store/selectionStore'
 
 function NewTile() {
   const a = useLibraryActions()
@@ -37,6 +41,10 @@ export function HomePage() {
   const live = maps.filter((m) => !m.trashedAt)
   const recent = sortMaps(live, 'modified').slice(0, 7)
   const favorites = sortMaps(live.filter((m) => m.favorite), 'modified').slice(0, 4)
+  const orderKey = [...new Set([...recent, ...favorites].map((m) => m.id))].join(',')
+  useEffect(() => {
+    useSelectionStore.getState().setOrder(orderKey ? orderKey.split(',') : [])
+  }, [orderKey])
 
   if (!live.length) {
     return (
@@ -93,6 +101,18 @@ export function HomePage() {
             </div>
           </section>
         )}
+        <section aria-labelledby="home-templates">
+          <div className="mb-3 flex items-baseline justify-between">
+            <h2 id="home-templates" className="m-0 text-lg font-bold">
+              Templates
+            </h2>
+          </div>
+          <div className={GRID}>
+            {templates.map((t) => (
+              <TemplateCard key={t.id} template={t} />
+            ))}
+          </div>
+        </section>
       </div>
     </>
   )

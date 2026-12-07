@@ -6,18 +6,15 @@ const MAX_ANIMATED_NODES = 350
 const easeOut = (t: number) => 1 - Math.pow(1 - t, 3)
 
 export interface AnimatedItem extends LayoutItem {
-  /** 0 → 1 while a freshly revealed topic fades in */
-  appear: number
+  /** 0 → 1 while a freshly revealed topic fades in (absent = fully visible) */
+  appear?: number
 }
 export interface AnimatedLayout extends Omit<LayoutResult, 'items'> {
   items: Record<string, AnimatedItem>
 }
 
-const still = (l: LayoutResult): AnimatedLayout => {
-  const items: Record<string, AnimatedItem> = {}
-  for (const id of l.order) items[id] = { ...l.items[id]!, appear: 1 }
-  return { ...l, items }
-}
+// A settled layout is used as is: item objects keep their identity, which lets React skip unchanged topics.
+const still = (l: LayoutResult): AnimatedLayout => l
 
 function interpolate(from: AnimatedLayout, target: LayoutResult, k: number): AnimatedLayout {
   const items: Record<string, AnimatedItem> = {}
@@ -25,7 +22,7 @@ function interpolate(from: AnimatedLayout, target: LayoutResult, k: number): Ani
     const to = target.items[id]!
     const f = from.items[id]
     if (f) {
-      items[id] = { ...to, x: f.x + (to.x - f.x) * k, y: f.y + (to.y - f.y) * k, appear: 1 }
+      items[id] = { ...to, x: f.x + (to.x - f.x) * k, y: f.y + (to.y - f.y) * k }
     } else {
       // new topic: grow out of its parent
       const par = to.parentId ? (items[to.parentId] ?? from.items[to.parentId] ?? target.items[to.parentId]) : undefined

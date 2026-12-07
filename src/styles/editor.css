@@ -205,3 +205,63 @@
 .mm-safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
 
 }
+
+@layer components {
+/* ---- Step 2: multi-selection, drag & drop, connections, marks ---- */
+
+/* secondary selection: same ring, softer — the primary topic keeps the full brand ring */
+.mm-node[data-selected='true']:not([data-primary='true']) .mm-node__body {
+  box-shadow: 0 0 0 2px var(--mm-canvas), 0 0 0 4px var(--mm-brand-ring), 0 0 0 4px var(--mm-brand);
+}
+
+/* dragging a branch */
+.mm-node[data-lifted='true'] { z-index: 3; cursor: grabbing; opacity: 0.92; }
+.mm-node[data-lifted='true'] .mm-node__body { box-shadow: var(--mm-shadow-menu); }
+.mm-node[data-drop='true'] .mm-node__body { box-shadow: 0 0 0 3px var(--mm-canvas), 0 0 0 6px var(--mm-brand), 0 0 0 12px var(--mm-brand-ring); }
+.mm-canvas[data-dragging='true'] { cursor: grabbing; }
+.mm-canvas[data-dragging='true'] .mm-node { pointer-events: none; }
+.mm-drop-line { stroke: var(--mm-brand); stroke-width: 4; stroke-linecap: round; }
+
+/* connect mode */
+.mm-canvas[data-connecting='true'] { cursor: crosshair; }
+.mm-node[data-connecting='true'] { cursor: crosshair; }
+.mm-node[data-connect-source='true'] .mm-node__body { box-shadow: 0 0 0 2px var(--mm-canvas), 0 0 0 4px var(--mm-brand), 0 0 0 8px var(--mm-brand-ring); }
+.mm-connect-preview { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: var(--mm-z-controls); }
+.mm-connect-preview line { stroke: var(--mm-brand); stroke-width: 2; stroke-dasharray: 6 5; stroke-linecap: round; }
+.mm-connect-preview circle { fill: var(--mm-brand); }
+
+/* hit areas of cross connections and boundaries (the visible strokes ignore the pointer) */
+.mm-hit { pointer-events: stroke; cursor: pointer; }
+
+/* rectangle selection */
+.mm-marquee {
+  position: absolute;
+  z-index: var(--mm-z-controls);
+  border: 1.5px solid var(--mm-brand);
+  background: var(--mm-brand-ring);
+  border-radius: 4px;
+  pointer-events: none;
+}
+
+/* note / link indicators at the end of a topic */
+.mm-node__marks { display: inline-flex; align-items: center; gap: 2px; margin-left: 2px; flex: none; }
+.mm-node__mark {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 16px; height: 16px; padding: 0; border-radius: 4px;
+  color: inherit; opacity: 0.72; cursor: pointer;
+  transition: opacity var(--mm-dur-fast) var(--mm-ease), background var(--mm-dur-fast) var(--mm-ease);
+}
+.mm-node__mark:hover { opacity: 1; background: rgba(127, 127, 160, 0.22); }
+}
+
+@layer components {
+.mm-handle { fill: var(--mm-surface); stroke: var(--mm-brand); stroke-width: 2.5; cursor: grab; pointer-events: all; }
+.mm-handle:active { cursor: grabbing; }
+.mm-hint {
+  position: absolute; left: 50%; transform: translateX(-50%);
+  z-index: var(--mm-z-controls);
+  display: flex; align-items: center; gap: 12px;
+  padding: 6px 6px 6px 14px;
+  font-size: var(--mm-text-sm); font-weight: 600; color: var(--mm-ink);
+}
+}

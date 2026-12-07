@@ -8,20 +8,29 @@ import { flattenFolders } from '../utils'
 
 interface Props {
   open: boolean
+  /** what is being moved, for the description ("Product launch", "3 mind maps"…) */
   name: string
-  currentFolderId: string | null
+  /** current location; `undefined` when the items come from several places */
+  currentFolderId: string | null | undefined
+  /** folders that cannot be chosen (a folder cannot be moved into itself or its subfolders) */
+  excludeIds?: ReadonlySet<string>
   onSubmit: (folderId: string | null) => void
   onClose: () => void
 }
 
-export function MoveDialog({ open, name, currentFolderId, onSubmit, onClose }: Props) {
+export function MoveDialog({ open, name, currentFolderId, excludeIds, onSubmit, onClose }: Props) {
   const folders = useLibraryStore((s) => s.folders)
-  const [selected, setSelected] = useState<string | null>(currentFolderId)
+  const [selected, setSelected] = useState<string | null | undefined>(currentFolderId)
   useEffect(() => {
     if (open) setSelected(currentFolderId)
   }, [open, currentFolderId])
 
-  const rows = [{ id: null as string | null, name: 'Mind maps', depth: 0 }, ...flattenFolders(folders).map(({ folder, depth }) => ({ id: folder.id as string | null, name: folder.name, depth: depth + 1 }))]
+  const rows = [
+    { id: null as string | null, name: 'Mind maps', depth: 0 },
+    ...flattenFolders(folders)
+      .filter(({ folder }) => !excludeIds?.has(folder.id))
+      .map(({ folder, depth }) => ({ id: folder.id as string | null, name: folder.name, depth: depth + 1 })),
+  ]
 
   return (
     <Dialog
@@ -30,7 +39,7 @@ export function MoveDialog({ open, name, currentFolderId, onSubmit, onClose }: P
       title="Move to…"
       description={<>Choose a destination for “{name}”.</>}
       onSubmit={() => {
-        onSubmit(selected)
+        if (selected !== undefined) onSubmit(selected)
         onClose()
       }}
       footer={
@@ -38,7 +47,7 @@ export function MoveDialog({ open, name, currentFolderId, onSubmit, onClose }: P
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" disabled={selected === currentFolderId}>
+          <Button variant="primary" type="submit" disabled={selected === undefined || selected === currentFolderId}>
             Move
           </Button>
         </>

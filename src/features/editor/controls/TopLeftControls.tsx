@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ChevronLeft, Copy, Download, Keyboard, Menu, Network, Palette, Pencil, Search, Star, Trash2 } from 'lucide-react'
+import { ChevronLeft, ChevronsDownUp, ChevronsUpDown, Copy, Download, History, Keyboard, Menu, Network, Palette, Pencil, Save, Search, Star, Trash2 } from 'lucide-react'
 import { IconButton } from '@/components/IconButton'
-import { MenuItem, MenuList, MenuSeparator } from '@/components/Menu'
+import { MenuItem, MenuLabel, MenuList, MenuSeparator } from '@/components/Menu'
 import { mapRepository } from '@/services/mapRepository'
-import { flushSave, useEditorStore } from '@/store/editorStore'
+import { flushSave } from '@/store/autosave'
+import { useEditorStore } from '@/store/editorStore'
 import { useUiStore } from '@/store/uiStore'
 import { cloneMap } from '@/utils/tree'
 import { LayoutMenu } from '../menus/LayoutMenu'
+import { LevelsRow } from '../menus/MoreMenu'
 import { MOD } from '../menus/ActionsMenu'
 import { ThemesMenu } from '../menus/ThemesMenu'
 import { ToolMenuButton } from './ToolMenuButton'
@@ -51,10 +53,12 @@ export function MapConfigMenu() {
   const patchMeta = useEditorStore((s) => s.patchMeta)
   const setExportOpen = useEditorStore((s) => s.setExportOpen)
   const setShortcutsOpen = useEditorStore((s) => s.setShortcutsOpen)
+  const setVersionsOpen = useEditorStore((s) => s.setVersionsOpen)
+  const setAllCollapsed = useEditorStore((s) => s.setAllCollapsed)
   const toast = useUiStore((s) => s.toast)
   if (!map) return null
   return (
-    <ToolMenuButton label="Map menu" icon={<Menu size={20} />} popoverClassName="min-w-[240px]">
+    <ToolMenuButton label="Map menu" icon={<Menu size={20} />} popoverClassName="min-w-[250px] max-h-[min(640px,calc(100dvh-24px))] overflow-y-auto">
       {(close) => {
         const run = (fn: () => void | Promise<void>) => () => {
           close()
@@ -84,6 +88,14 @@ export function MapConfigMenu() {
               })}
             />
             <MenuItem icon={<Download size={18} />} label="Export…" onClick={run(() => setExportOpen(true))} />
+            <MenuSeparator />
+            <MenuItem icon={<Save size={18} />} label="Save a version…" onClick={run(() => setVersionsOpen(true))} />
+            <MenuItem icon={<History size={18} />} label="Version history…" onClick={run(() => setVersionsOpen(true))} />
+            <MenuSeparator />
+            <MenuLabel>Show levels</MenuLabel>
+            <LevelsRow onDone={close} />
+            <MenuItem icon={<ChevronsDownUp size={18} />} label="Collapse all" onClick={run(() => setAllCollapsed(true))} />
+            <MenuItem icon={<ChevronsUpDown size={18} />} label="Expand all" onClick={run(() => setAllCollapsed(false))} />
             <MenuSeparator />
             <MenuItem icon={<Keyboard size={18} />} label="Keyboard shortcuts" shortcut={`${MOD} /`} onClick={run(() => setShortcutsOpen(true))} />
             <MenuSeparator />
@@ -134,8 +146,8 @@ export function TopLeftControls({ compact }: Props) {
           <ToolMenuButton label="Themes" icon={<Palette size={20} />} popoverClassName="max-h-[min(560px,calc(100dvh-24px))] overflow-y-auto">
             {(close) => <ThemesMenu onDone={close} />}
           </ToolMenuButton>
-          <ToolMenuButton label="Layout" icon={<Network size={20} />}>
-            {(close) => <LayoutMenu onDone={close} />}
+          <ToolMenuButton label="Layout" icon={<Network size={20} />} popoverClassName="max-h-[min(560px,calc(100dvh-24px))] overflow-y-auto">
+            {(close) => <LayoutMenu onDone={close} scope="map" />}
           </ToolMenuButton>
           <IconButton label="Search" shortcut={`${MOD} F`} active={searchOpen} onClick={() => (searchOpen ? closeSearch() : openSearch())}>
             <Search size={20} />
@@ -156,8 +168,8 @@ export function PhoneToolsLeft() {
       <ToolMenuButton label="Themes" icon={<Palette size={20} />}>
         {(close) => <ThemesMenu onDone={close} />}
       </ToolMenuButton>
-      <ToolMenuButton label="Layout" icon={<Network size={20} />}>
-        {(close) => <LayoutMenu onDone={close} />}
+      <ToolMenuButton label="Layout" icon={<Network size={20} />} popoverClassName="max-h-[min(560px,calc(100dvh-24px))] overflow-y-auto">
+        {(close) => <LayoutMenu onDone={close} scope="map" />}
       </ToolMenuButton>
       <IconButton label="Search" active={searchOpen} onClick={() => (searchOpen ? closeSearch() : openSearch())}>
         <Search size={20} />

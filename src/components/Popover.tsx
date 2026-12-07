@@ -34,6 +34,8 @@ export function Popover({ open, onClose, anchor, placement = 'bottom-start', off
   const bp = useBreakpoint()
   const asSheet = !!sheet && bp === 'phone'
 
+  // Runs after every render on purpose: the popover is re-measured (content, viewport) and only updates state when its position really changed.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     if (!open || asSheet || !anchor || !ref.current) return
     const pop = ref.current.getBoundingClientRect()

@@ -1,6 +1,85 @@
-export type LayoutType = 'map' | 'right' | 'left' | 'org'
+/**
+ * Mindora data model — schema version 2.
+ *
+ * Everything persisted in IndexedDB, exported to JSON or restored from a backup follows these types.
+ * The model is versioned (`schemaVersion`) and extensible: unknown properties survive a round trip
+ * (see `ext`), and image support is already *reserved* (`media`, `assets`) so V2 can add it without
+ * a migration of the existing fields.
+ */
+
+export const SCHEMA_VERSION = 2
+
+/* ------------------------------------------------------------------ */
+/* Geometry & view                                                     */
+/* ------------------------------------------------------------------ */
+
+export interface Point {
+  x: number
+  y: number
+}
+
+/**
+ * The part of the infinite canvas that was last shown.
+ * `x` / `y` are the **world** coordinates at the centre of the canvas, so the view is restored
+ * correctly whatever the window size is. `zoom` is the scale factor (1 = 100 %).
+ */
+export interface Viewport {
+  x: number
+  y: number
+  zoom: number
+}
+
+/* ------------------------------------------------------------------ */
+/* Layout & themes                                                     */
+/* ------------------------------------------------------------------ */
+
+/**
+ * - `map`    — Mind Map: branches balanced on both sides of the central topic
+ * - `right`  — Right-aligned map
+ * - `left`   — Left-aligned map
+ * - `org`    — Organization chart (top-down)
+ * - `list`   — Indented list
+ * - `manual` — Manual layout: topics keep the position they were dragged to
+ */
+export type MindMapLayout = 'map' | 'right' | 'left' | 'org' | 'list' | 'manual'
+/** @deprecated step-1 name, kept as an alias. */
+export type LayoutType = MindMapLayout
+
+/** Layouts that can be applied to a single branch (a branch always grows from its own topic). */
+export type BranchLayout = Exclude<MindMapLayout, 'map' | 'manual'>
+
+export type ThemeId = 'classic' | 'vivid' | 'ocean' | 'forest' | 'sunset' | 'mono' | 'night'
+
+export interface MindMapTheme {
+  id: ThemeId
+  name: string
+  canvas: string
+  /** Colours assigned to first-level branches, in order. */
+  palette: readonly string[]
+  rootFill: string
+  rootText: string
+  /** Text colour of unfilled (line) topics. */
+  subText: string
+  dark?: boolean
+}
+
+/* ------------------------------------------------------------------ */
+/* Styles                                                              */
+/* ------------------------------------------------------------------ */
 
 export type NodeShape = 'rounded' | 'pill' | 'rectangle' | 'line' | 'none'
+export type LineShape = 'curve' | 'straight' | 'elbow'
+export type DashStyle = 'solid' | 'dashed' | 'dotted'
+
+/** Style of the branch that links a topic to its parent. */
+export interface BranchLineStyle {
+  /** Overrides the colour of this single connection (use `branchColor` to recolour a whole branch). */
+  color?: string
+  /** Stroke width at the thin end, in px. */
+  width?: number
+  shape?: LineShape
+  dash?: DashStyle
+}
 
 export interface NodeStyle {
   shape?: NodeShape
@@ -10,9 +89,11 @@ export interface NodeStyle {
   color?: string
   /** Border / underline colour (hex). */
   border?: string
+  borderWidth?: number
   fontSize?: number
   bold?: boolean
   italic?: boolean
+  line?: BranchLineStyle
 }
 
 export interface NodeIcon {
@@ -21,24 +102,102 @@ export interface NodeIcon {
   value: string
 }
 
-export interface MapNode {
+/** Reserved for V2 (images): a reference to an entry of `MindMap.assets`. */
+export interface NodeMedia {
+  assetId: string
+  alt?: string
+  width?: number
+  height?: number
+}
+
+/** Reserved for V2 (images). Nothing creates assets yet. */
+export interface MindMapAsset {
   id: string
+  kind: 'image'
+  mime: string
+  width?: number
+  height?: number
+  /** Key of the binary in a future `assets` object store. */
+  blobKey: string
+}
+
+/* ------------------------------------------------------------------ */
+/* Nodes, connections, boundaries                                      */
+/* ------------------------------------------------------------------ */
+
+export type NodeSide = 'left' | 'right'
+export type NodeLayoutMode = 'auto' | 'manual'
+
+export interface MindMapNode {
+  id: string
+  /** `null` for the central topic and for floating topics. */
   parentId: string | null
+  /**
+   * Position among siblings (0-based). For the central topic it is 0; floating topics follow it.
+   * `children` is the ordered source of truth — `order` mirrors it and is rewritten by every operation.
+   */
+  order: number
   text: string
   /** Ordered child ids. */
   children: string[]
   collapsed?: boolean
-  /** Side of the root a first-level node lives on (Map layout only). */
-  side?: 'left' | 'right'
+  /** Side of the parent a first-level topic is attached to (Map layout). Absent = balanced automatically. */
+  side?: NodeSide
+  /** `auto`: placed by the layout engine. `manual`: placed at `position`. */
+  layoutMode: NodeLayoutMode
+  /** World position of the top-left corner, honoured when `layoutMode` is `manual` (and always kept). */
+  position?: Point
+  /** Layout applied to the descendants of this topic (branch-level override of the map layout). */
+  layout?: BranchLayout
   /** Colour override for the whole branch (inherited by descendants). */
   branchColor?: string
   style?: NodeStyle
   icon?: NodeIcon
+  notes?: string
+  /** Hyperlink (http, https or mailto only). */
+  link?: string
+  /** Reserved for V2. */
+  media?: NodeMedia[]
+  /** Free-form data owned by future versions / plug-ins; preserved by import, export and migration. */
+  ext?: Record<string, unknown>
+}
+/** @deprecated step-1 name, kept as an alias. */
+export type MapNode = MindMapNode
+
+export type ConnectionArrow = 'none' | 'end' | 'both'
+
+export interface ConnectionStyle {
+  color?: string
+  width?: number
+  dash?: DashStyle
+  arrow?: ConnectionArrow
 }
 
-export type ThemeId = 'classic' | 'vivid' | 'ocean' | 'forest' | 'sunset' | 'mono' | 'night'
+/** A cross-link between two topics, independent of the parent/child hierarchy. */
+export interface MindMapConnection {
+  id: string
+  fromId: string
+  toId: string
+  label?: string
+  style?: ConnectionStyle
+  /** Offset of the curve's control point from the midpoint of the two topics (world px). */
+  bend?: Point
+}
+
+/** A frame drawn around one or several branches (each id plus all its visible descendants). */
+export interface MindMapBoundary {
+  id: string
+  nodeIds: string[]
+  label?: string
+  color?: string
+}
+
+/* ------------------------------------------------------------------ */
+/* Maps, folders, revisions                                            */
+/* ------------------------------------------------------------------ */
 
 export interface MindMap {
+  schemaVersion: number
   id: string
   title: string
   folderId: string | null
@@ -48,17 +207,43 @@ export interface MindMap {
   createdAt: number
   updatedAt: number
   themeId: ThemeId
-  layout: LayoutType
+  layout: MindMapLayout
+  /** The central topic: root of the hierarchy. */
   rootId: string
-  nodes: Record<string, MapNode>
+  nodes: Record<string, MindMapNode>
+  connections: MindMapConnection[]
+  boundaries: MindMapBoundary[]
+  /** Last view of the canvas, restored when the map is reopened. */
+  viewport?: Viewport
+  /** Reserved for V2 (images). */
+  assets?: Record<string, MindMapAsset>
+  ext?: Record<string, unknown>
 }
 
-export interface Folder {
+export interface MindMapFolder {
   id: string
   name: string
   parentId: string | null
   createdAt: number
   trashedAt: number | null
+}
+/** @deprecated step-1 name, kept as an alias. */
+export type Folder = MindMapFolder
+
+/** The part of a map that is versioned (history, revisions). Library fields are not. */
+export type MindMapContent = Pick<MindMap, 'title' | 'themeId' | 'layout' | 'rootId' | 'nodes' | 'connections' | 'boundaries'>
+
+/** A persistent, restorable version of a map, stored locally. */
+export interface MindMapRevision {
+  id: string
+  mapId: string
+  createdAt: number
+  label: string
+  /** `auto` revisions are pruned automatically, `manual` ones are kept until deleted. */
+  kind: 'auto' | 'manual'
+  nodeCount: number
+  schemaVersion: number
+  snapshot: MindMapContent
 }
 
 export type ViewMode = 'map' | 'outline'

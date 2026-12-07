@@ -1,4 +1,4 @@
-import { cloneElement, useEffect, useRef, useState, type ReactElement } from 'react'
+import { cloneElement, useEffect, useRef, useState, type ReactElement, type Ref } from 'react'
 import { createPortal } from 'react-dom'
 import { useCoarsePointer } from '@/hooks/useMediaQuery'
 
@@ -38,9 +38,13 @@ export function Tooltip({ label, shortcut, side = 'bottom', children, disabled }
   }
 
   const childProps = children.props as { onMouseEnter?: (e: unknown) => void; onMouseLeave?: (e: unknown) => void; onFocus?: (e: unknown) => void; onBlur?: (e: unknown) => void; onPointerDown?: (e: unknown) => void }
+  // keep the child's own ref (callers such as menus need the element) next to the tooltip's
+  const childRef = (children.props as { ref?: Ref<HTMLElement> }).ref
   const trigger = cloneElement(children, {
     ref: (node: HTMLElement | null) => {
       el.current = node
+      if (typeof childRef === 'function') childRef(node)
+      else if (childRef) (childRef as { current: HTMLElement | null }).current = node
     },
     onMouseEnter: (e: unknown) => {
       childProps.onMouseEnter?.(e)

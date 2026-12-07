@@ -10,7 +10,12 @@ import { getTheme } from '@/features/editor/engine/themes'
 import { FloatingToolbar } from '@/features/editor/FloatingToolbar'
 import { MapView } from '@/features/editor/MapView'
 import { OutlineView } from '@/features/editor/OutlineView'
+import { BoundaryToolbar, ConnectHint, ConnectionToolbar } from '@/features/editor/ObjectToolbars'
 import { PresentationBar } from '@/features/editor/PresentationBar'
+import { SaveIndicator } from '@/features/editor/controls/SaveIndicator'
+import { LinkDialog } from '@/features/editor/dialogs/LinkDialog'
+import { NotesDialog } from '@/features/editor/dialogs/NotesDialog'
+import { VersionsDialog } from '@/features/editor/dialogs/VersionsDialog'
 import { SearchBar } from '@/features/editor/SearchBar'
 import { ShortcutsDialog } from '@/features/editor/ShortcutsDialog'
 import { useEditorHotkeys } from '@/features/editor/useEditorHotkeys'
@@ -92,12 +97,23 @@ export default function EditorPage() {
               </div>
               <SearchBar />
               <BottomRightControls />
-              {viewMode === 'map' && <FloatingToolbar />}
+              {viewMode === 'map' && (
+                <>
+                  <FloatingToolbar />
+                  <ConnectionToolbar />
+                  <BoundaryToolbar />
+                  <ConnectHint />
+                </>
+              )}
+              <SaveIndicator />
             </>
           )}
           {presenting && <PresentationBar />}
           <ExportDialog />
           <ShortcutsDialog />
+          <NotesDialog />
+          <LinkDialog />
+          <VersionsDialog />
         </>
       )}
       <Toaster />

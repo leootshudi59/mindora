@@ -110,17 +110,50 @@ on touch devices.
 4. **Icons differ.** Lucide is used throughout; MindMeister's glyphs have a different weight and drawing.
 5. **Menu contents are inferred** (Style, Actions, Icons & emojis, Layout, More); labels and ordering may not match.
 6. **Themes are not MindMeister's themes** — same idea (colour sets for branches/background), different palettes.
-7. **PNG / SVG export** embeds Figtree and renders shapes, text and emoji, but **Lucide icons attached to topics are
-   not drawn** in the exported image.
+7. ~~PNG / SVG export did not draw Lucide icons~~ — **fixed in step 2**: exports now include icons, emojis, note / link marks,
+   boundaries, cross connections and floating topics, for the whole map.
 8. **Org-chart layout on very wide maps** fits to a low zoom (~28% on the demo map) because the tree is naturally wide.
 9. **English-only UI**; no localisation layer.
 10. **Browser coverage:** verified in Chromium only (Playwright). Safari / Firefox not exercised.
 11. **Accessibility** is reasonable (roles, labels, focus-visible tooltips, keyboard flows) but not audited.
-12. **No drag-and-drop** of topics yet (move is via indent/outdent and menus).
+12. ~~No drag-and-drop~~ — **done in step 2** (re-parent, re-order, free placement in Manual layout, floating topics).
 
 ---
 
-## 6. Where to tune the look
+## 6. Step 2 addendum — behaviour added, look unchanged
+
+Step 2 made every V1 function work. **The art direction of step 1 was not touched**: same tokens, colours, typography,
+spacing and components. The mind-map renderer was rebuilt (a new layout engine with six layouts, floating topics and
+per-branch layouts) but produces *the same picture* for the same data.
+
+**Visual-regression result** (`npm run visual`, step-1 screenshots as baseline, 23 screens at 1440×900, 1024×768,
+768×1024 and 390×844): library, trash, editor, selected topic + toolbar, outline, presentation, themes, tablet and phone screens
+are identical to the pixel (≤ 0.05 % of pixels). Only screens whose *content* grew changed, as intended: the Style, Actions
+and Layout menus (new entries), the Export dialog (8 formats) and Home (a Templates row below the fold).
+
+New visual elements, all built from existing tokens and components:
+
+| Element | Where | Notes |
+| --- | --- | --- |
+| Selection checkbox | bottom-left of a card's preview / on a list row | hidden until hover or while something is selected |
+| Bulk bar | bottom-centre of the library | `mm-float` surface, same buttons as the rest of the app |
+| Template tiles | Home, *New mind map* dialog | same card as maps, with a live preview |
+| Save-status text | bottom-left of the editor | 12 px muted text that fades out; turns into a floating "Not saved · Retry" pill on error |
+| Connection / boundary toolbars | above the selected link or frame | same `mm-toolbar` as the topic toolbar |
+| Notes and link marks | end of a topic | 14 px Lucide glyphs at 72 % opacity |
+| Drop indicator | while dragging | brand-blue ring (on a topic) or 4 px bar (between topics) |
+| Boundaries, connections | canvas | dashed 7/6 frame at 7 % fill; 2 px arrowed link in ink-2 |
+
+### Honest gaps that remain
+1. **Keyboard shortcuts**: the MindMeister article given in the brief also answered HTTP 403, so it was not consulted and
+   not worked around. Shortcuts follow the specification's list plus mind-mapping conventions; the choices that have no
+   reference (`Ctrl/⌘ K`, `Alt N`, `Alt ↑ ↓`, `Shift Tab`) are Mindora's own.
+2. **Cross connections, boundaries, List layout and the connection styles** have no MindMeister reference at all (no access to the
+   editor): they are original, modest interpretations in the existing visual language.
+3. Everything listed in §5 still applies (estimated paddings and curves, Lucide icons, inferred menu contents, English-only UI).
+4. **Templates** are original content, not MindMeister's.
+
+## 7. Where to tune the look
 
 - Colours, radii, sizes, type, motion, z-index → `src/styles/tokens.css` (+ `tokens.ts` for JS-side values).
 - Mind-map geometry and themes → `src/features/editor/engine/` (`themes.ts`, `layout.ts`, `paths.ts`, `measure.ts`).

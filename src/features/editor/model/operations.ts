@@ -1,136 +1,516 @@
-import type { MapNode, NodeIcon, NodeStyle } from '@/types'
-import { cloneSubtree, createNode, descendantsOf, type NodeMap } from '@/utils/tree'
+import type {
+  BranchLayout,
+  ConnectionStyle,
+  MindMapBoundary,
+  MindMapConnection,
+  MindMapLayout,
+  MindMapNode,
+  NodeIcon,
+  NodeSide,
+  NodeStyle,
+  Point,
+} from '@/types'
+import { uid } from '@/utils/id'
+import {
+  ancestorsOf,
+  cloneSubtree,
+  createNode,
+  descendantsOf,
+  floatingIds,
+  isInSubtree,
+  topLevelIds,
+  type Doc,
+  type NodeMap,
+} from '@/utils/tree'
+import { sanitizeUrl } from './normalize'
 
-/** Pure tree operations — every function returns a new `nodes` object. */
+/**
+ * Pure operations on the topic tree. Every function returns **new** objects (structural sharing for
+ * what did not change) and never mutates its input — which is what makes undo/redo a matter of
+ * keeping references, and what lets React skip untouched topics.
+ *
+ * Invariants maintained by every operation (checked by `checkInvariants` in the tests):
+ *  - `children` ↔ `parentId` agree, and `order` mirrors the index in `children`;
+ *  - the central topic is never removed or re-parented;
+ *  - a topic can never end up inside its own subtree (no cycles);
+ *  - floating topics are top-level topics (`parentId === null`) with a manual position.
+ */
 
-export function addChild(nodes: NodeMap, parentId: string, text = ''): { nodes: NodeMap; id: string } {
+/* ------------------------------------------------------------------ */
+/* Low-level helpers                                                   */
+/* ------------------------------------------------------------------ */
+
+/** Replaces the children of `parentId` and rewrites `parentId` + `order` of each child. */
+export function setChildren(nodes: NodeMap, parentId: string, ids: string[]): NodeMap {
   const parent = nodes[parentId]!
-  const child = createNode(parentId, text)
-  return {
-    id: child.id,
-    nodes: {
-      ...nodes,
-      [child.id]: child,
-      [parentId]: { ...parent, collapsed: false, children: [...parent.children, child.id] },
-    },
-  }
+  const out: NodeMap = { ...nodes, [parentId]: { ...parent, children: ids } }
+  ids.forEach((id, i) => {
+    const n = out[id]!
+    if (n.order !== i || n.parentId !== parentId) out[id] = { ...n, order: i, parentId }
+  })
+  return out
 }
 
-export function addSibling(nodes: NodeMap, id: string, text = ''): { nodes: NodeMap; id: string } {
+/** Renumbers the floating topics 1..n (the central topic is 0). */
+export function renumberFloatingTopics(nodes: NodeMap, rootId: string): NodeMap {
+  let out = nodes
+  floatingIds(nodes, rootId).forEach((id, i) => {
+    if (out[id]!.order !== i + 1) {
+      if (out === nodes) out = { ...nodes }
+      out[id] = { ...out[id]!, order: i + 1 }
+    }
+  })
+  return out
+}
+
+const without = (arr: readonly string[], id: string) => arr.filter((x) => x !== id)
+
+/* ------------------------------------------------------------------ */
+/* Creation                                                            */
+/* ------------------------------------------------------------------ */
+
+export function addChild(nodes: NodeMap, parentId: string, text = '', opts: { index?: number; side?: NodeSide } = {}): { nodes: NodeMap; id: string } {
+  const parent = nodes[parentId]!
+  const child = createNode(parentId, text, 0)
+  if (opts.side) child.side = opts.side
+  const at = opts.index === undefined ? parent.children.length : Math.min(Math.max(0, opts.index), parent.children.length)
+  const kids = [...parent.children.slice(0, at), child.id, ...parent.children.slice(at)]
+  const next: NodeMap = { ...nodes, [child.id]: child, [parentId]: { ...parent, collapsed: false } }
+  return { id: child.id, nodes: setChildren(next, parentId, kids) }
+}
+
+export function addSibling(nodes: NodeMap, id: string, text = '', where: 'after' | 'before' = 'after'): { nodes: NodeMap; id: string } {
   const node = nodes[id]!
-  if (!node.parentId) return addChild(nodes, id, text)
+  if (!node.parentId) return addChild(nodes, id, text) // the central / a floating topic has no siblings
   const parent = nodes[node.parentId]!
-  const sibling = createNode(parent.id, text)
-  const at = parent.children.indexOf(id) + 1
-  const children = [...parent.children.slice(0, at), sibling.id, ...parent.children.slice(at)]
-  return { id: sibling.id, nodes: { ...nodes, [sibling.id]: sibling, [parent.id]: { ...parent, children } } }
+  const at = parent.children.indexOf(id) + (where === 'after' ? 1 : 0)
+  const res = addChild(nodes, parent.id, text, { index: at })
+  // a sibling stays on the same side of the central topic
+  if (node.side) res.nodes[res.id] = { ...res.nodes[res.id]!, side: node.side }
+  return res
 }
 
-/** Removes a subtree. Returns the id that should be selected afterwards. */
-export function removeNode(nodes: NodeMap, id: string): { nodes: NodeMap; next: string } | null {
-  const node = nodes[id]
-  if (!node || !node.parentId) return null
-  const parent = nodes[node.parentId]!
-  const idx = parent.children.indexOf(id)
-  const next = parent.children[idx + 1] ?? parent.children[idx - 1] ?? parent.id
-  const drop = new Set([id, ...descendantsOf(nodes, id)])
-  const out: NodeMap = {}
-  for (const [k, v] of Object.entries(nodes)) if (!drop.has(k)) out[k] = v
-  out[parent.id] = { ...parent, children: parent.children.filter((c) => c !== id) }
-  return { nodes: out, next }
+/** Creates a floating topic: an independent topic anywhere on the canvas. */
+export function addFloating(doc: Doc, position: Point, text = ''): { nodes: NodeMap; id: string } {
+  const top = floatingIds(doc.nodes, doc.rootId).length + 1
+  const n: MindMapNode = { ...createNode(null, text, top), layoutMode: 'manual', position: { ...position } }
+  return { id: n.id, nodes: { ...doc.nodes, [n.id]: n } }
 }
 
-export function duplicateNode(nodes: NodeMap, id: string): { nodes: NodeMap; id: string } | null {
-  const node = nodes[id]
-  if (!node || !node.parentId) return null
-  const parent = nodes[node.parentId]!
-  const copy = cloneSubtree(nodes, id, parent.id)
-  const at = parent.children.indexOf(id) + 1
-  const children = [...parent.children.slice(0, at), copy.rootId, ...parent.children.slice(at)]
-  return { id: copy.rootId, nodes: { ...nodes, ...copy.nodes, [parent.id]: { ...parent, children } } }
+/* ------------------------------------------------------------------ */
+/* Deletion                                                            */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Removes topics together with their whole subtrees. The central topic is **never** removed.
+ * Connections and boundaries that point to removed topics are dropped too.
+ * Returns the id that should be selected afterwards, or `null` when nothing could be removed.
+ */
+export function removeNodes(doc: Doc, ids: readonly string[]): { doc: Doc; next: string } | null {
+  const roots = topLevelIds(doc.nodes, ids.filter((id) => id !== doc.rootId))
+  if (!roots.length) return null
+  const drop = new Set<string>()
+  for (const r of roots) {
+    drop.add(r)
+    for (const d of descendantsOf(doc.nodes, r)) drop.add(d)
+  }
+  // who to select next: a surviving neighbour of the first removed topic, else its parent
+  const first = doc.nodes[roots[0]!]!
+  let next = doc.rootId
+  if (first.parentId) {
+    const sibs = doc.nodes[first.parentId]!.children
+    const at = sibs.indexOf(first.id)
+    next = [...sibs.slice(at + 1), ...sibs.slice(0, at).reverse()].find((s) => !drop.has(s)) ?? first.parentId
+  }
+  let nodes: NodeMap = {}
+  for (const k in doc.nodes) if (!drop.has(k)) nodes[k] = doc.nodes[k]!
+  const touched = new Set(roots.map((r) => doc.nodes[r]!.parentId).filter((p): p is string => !!p))
+  for (const p of touched) nodes = setChildren(nodes, p, doc.nodes[p]!.children.filter((c) => !drop.has(c)))
+  nodes = renumberFloatingTopics(nodes, doc.rootId)
+  const connections = doc.connections.filter((c) => !drop.has(c.fromId) && !drop.has(c.toId))
+  const boundaries = doc.boundaries
+    .map((b) => ({ ...b, nodeIds: b.nodeIds.filter((n) => !drop.has(n)) }))
+    .filter((b) => b.nodeIds.length)
+  return { doc: { rootId: doc.rootId, nodes, connections, boundaries }, next }
 }
 
-export function patchNode(nodes: NodeMap, id: string, patch: Partial<MapNode>): NodeMap {
+/* ------------------------------------------------------------------ */
+/* Duplication                                                         */
+/* ------------------------------------------------------------------ */
+
+/** Duplicates subtrees right after their originals. Floating topics are copied next to themselves. */
+export function duplicateNodes(doc: Doc, ids: readonly string[]): { doc: Doc; ids: string[] } | null {
+  const roots = topLevelIds(doc.nodes, ids.filter((id) => id !== doc.rootId))
+  if (!roots.length) return null
+  let nodes = doc.nodes
+  const created: string[] = []
+  const idMaps: Array<Map<string, string>> = []
+  for (const id of roots) {
+    const n = nodes[id]!
+    const copy = cloneSubtree(nodes, id, n.parentId)
+    idMaps.push(copy.idMap)
+    nodes = { ...nodes, ...copy.nodes }
+    if (n.parentId) {
+      const sibs = nodes[n.parentId]!.children
+      const at = sibs.indexOf(id) + 1
+      nodes = setChildren(nodes, n.parentId, [...sibs.slice(0, at), copy.rootId, ...sibs.slice(at)])
+    } else {
+      const c = nodes[copy.rootId]!
+      nodes = { ...nodes, [copy.rootId]: { ...c, layoutMode: 'manual', position: { x: (n.position?.x ?? 0) + 40, y: (n.position?.y ?? 0) + 40 } } }
+    }
+    created.push(copy.rootId)
+  }
+  nodes = renumberFloatingTopics(nodes, doc.rootId)
+  // connections whose two ends were both copied are copied as well
+  const all = new Map<string, string>()
+  for (const m of idMaps) m.forEach((v, k) => all.set(k, v))
+  const extra: MindMapConnection[] = doc.connections
+    .filter((c) => all.has(c.fromId) && all.has(c.toId))
+    .map((c) => ({ ...c, id: uid('c'), fromId: all.get(c.fromId)!, toId: all.get(c.toId)! }))
+  return { doc: { ...doc, nodes, connections: [...doc.connections, ...extra] }, ids: created }
+}
+
+/* ------------------------------------------------------------------ */
+/* Moving                                                              */
+/* ------------------------------------------------------------------ */
+
+export interface MoveTarget {
+  parentId: string
+  /** Index among the *remaining* children of the parent (after the moved topics were taken out). Default: append. */
+  index?: number
+  /** Side of the central topic, when the parent is the central topic. */
+  side?: NodeSide
+}
+
+/** Can `ids` be moved under `parentId` without creating a cycle or touching the central topic? */
+export function canMoveUnder(nodes: NodeMap, rootId: string, ids: readonly string[], parentId: string): boolean {
+  if (!nodes[parentId]) return false
+  for (const id of ids) {
+    if (id === rootId || !nodes[id]) return false
+    if (isInSubtree(nodes, id, parentId)) return false // into itself or one of its own descendants
+  }
+  return true
+}
+
+/**
+ * Moves topics (with all their descendants) under `target.parentId`. Works for attached topics and for
+ * floating ones (which become part of the tree). Returns `null` when the move is not allowed.
+ */
+export function moveNodes(doc: Doc, ids: readonly string[], target: MoveTarget): Doc | null {
+  const moving = topLevelIds(doc.nodes, ids)
+  if (!moving.length || !canMoveUnder(doc.nodes, doc.rootId, moving, target.parentId)) return null
+  let nodes = doc.nodes
+  const oldParents = new Set<string>()
+  for (const id of moving) {
+    const p = nodes[id]!.parentId
+    if (p) oldParents.add(p)
+  }
+  // take them out of their old parents
+  for (const p of oldParents) nodes = setChildren(nodes, p, nodes[p]!.children.filter((c) => !moving.includes(c)))
+  const parent = nodes[target.parentId]!
+  const base = parent.children
+  const at = target.index === undefined ? base.length : Math.min(Math.max(0, target.index), base.length)
+  const kids = [...base.slice(0, at), ...moving, ...base.slice(at)]
+  nodes = { ...nodes, [target.parentId]: { ...parent, collapsed: false } }
+  for (const id of moving) {
+    const n = { ...nodes[id]!, layoutMode: 'auto' as const }
+    delete n.position
+    if (target.side && target.parentId === doc.rootId) n.side = target.side
+    else delete n.side
+    nodes[id] = n
+  }
+  nodes = setChildren(nodes, target.parentId, kids)
+  nodes = renumberFloatingTopics(nodes, doc.rootId)
+  return { ...doc, nodes }
+}
+
+/** Turns an attached topic into a floating one at `position` (its subtree comes along). */
+export function detachToFloating(doc: Doc, id: string, position: Point): Doc | null {
+  const n = doc.nodes[id]
+  if (!n || id === doc.rootId || !n.parentId) return null
+  let nodes = setChildren(doc.nodes, n.parentId, without(doc.nodes[n.parentId]!.children, id))
+  const f: MindMapNode = { ...nodes[id]!, parentId: null, order: floatingIds(nodes, doc.rootId).length + 1, layoutMode: 'manual', position: { ...position } }
+  delete f.side
+  nodes = { ...nodes, [id]: f }
+  return { ...doc, nodes: renumberFloatingTopics(nodes, doc.rootId) }
+}
+
+/** Moves topics by (dx, dy) in Manual layout: positioned topics and positioned descendants follow. */
+export function translatePositions(nodes: NodeMap, ids: readonly string[], dx: number, dy: number): NodeMap {
+  const out = { ...nodes }
+  const seen = new Set<string>()
+  for (const root of ids) {
+    for (const id of [root, ...descendantsOf(nodes, root)]) {
+      if (seen.has(id)) continue
+      seen.add(id)
+      const n = out[id]!
+      if (n.position) out[id] = { ...n, position: { x: n.position.x + dx, y: n.position.y + dy } }
+    }
+  }
+  return out
+}
+
+/** Sets absolute manual positions (world px, top-left). */
+export function setPositions(nodes: NodeMap, positions: Record<string, Point>): NodeMap {
+  const out = { ...nodes }
+  for (const [id, p] of Object.entries(positions)) {
+    const n = out[id]
+    if (n) out[id] = { ...n, layoutMode: 'manual', position: { x: p.x, y: p.y } }
+  }
+  return out
+}
+
+/** Moves a topic up / down among its siblings. */
+export function reorder(doc: Doc, id: string, delta: -1 | 1): Doc | null {
+  const n = doc.nodes[id]
+  if (!n?.parentId) return null
+  const sibs = doc.nodes[n.parentId]!.children
+  const at = sibs.indexOf(id)
+  const to = at + delta
+  if (to < 0 || to >= sibs.length) return null
+  const kids = [...sibs]
+  kids.splice(at, 1)
+  kids.splice(to, 0, id)
+  return { ...doc, nodes: setChildren(doc.nodes, n.parentId, kids) }
+}
+
+export function indentNode(doc: Doc, id: string): Doc | null {
+  const node = doc.nodes[id]
+  if (!node?.parentId) return null
+  const parent = doc.nodes[node.parentId]!
+  const at = parent.children.indexOf(id)
+  if (at <= 0) return null
+  return moveNodes(doc, [id], { parentId: parent.children[at - 1]! })
+}
+
+export function outdentNode(doc: Doc, id: string): Doc | null {
+  const node = doc.nodes[id]
+  if (!node?.parentId) return null
+  const parent = doc.nodes[node.parentId]!
+  if (!parent.parentId) return null
+  const grand = doc.nodes[parent.parentId]!
+  return moveNodes(doc, [id], { parentId: grand.id, index: grand.children.indexOf(parent.id) + 1 })
+}
+
+/* ------------------------------------------------------------------ */
+/* Content & style                                                     */
+/* ------------------------------------------------------------------ */
+
+export function patchNode(nodes: NodeMap, id: string, patch: Partial<MindMapNode>): NodeMap {
   const n = nodes[id]
   return n ? { ...nodes, [id]: { ...n, ...patch } } : nodes
 }
 
-export function patchStyle(nodes: NodeMap, ids: string[], patch: Partial<NodeStyle>): NodeMap {
+const prune = <T extends object>(o: T): T | undefined => {
+  const out = { ...o }
+  for (const k of Object.keys(out) as Array<keyof T>) if (out[k] === undefined) delete out[k]
+  return Object.keys(out).length ? out : undefined
+}
+
+export function patchStyle(nodes: NodeMap, ids: readonly string[], patch: Partial<Omit<NodeStyle, 'line'>> & { line?: Partial<NonNullable<NodeStyle['line']>> | null }): NodeMap {
   const out = { ...nodes }
   for (const id of ids) {
     const n = out[id]
     if (!n) continue
-    const style: NodeStyle = { ...n.style, ...patch }
-    for (const k of Object.keys(style) as Array<keyof NodeStyle>) if (style[k] === undefined) delete style[k]
-    out[id] = { ...n, style: Object.keys(style).length ? style : undefined }
+    const { line, ...rest } = patch
+    let style: NodeStyle = { ...n.style, ...rest }
+    if (line !== undefined) style = { ...style, line: line === null ? undefined : prune({ ...n.style?.line, ...line }) }
+    const cleaned = prune(style)
+    const next = { ...n }
+    if (cleaned) next.style = cleaned
+    else delete next.style
+    out[id] = next
   }
   return out
 }
 
-export function setIcon(nodes: NodeMap, id: string, icon: NodeIcon | null): NodeMap {
+export function resetStyle(nodes: NodeMap, ids: readonly string[]): NodeMap {
+  const out = { ...nodes }
+  for (const id of ids) {
+    const n = out[id]
+    if (!n) continue
+    const next = { ...n }
+    delete next.style
+    delete next.branchColor
+    out[id] = next
+  }
+  return out
+}
+
+export function setBranchColor(nodes: NodeMap, ids: readonly string[], color: string | null): NodeMap {
+  const out = { ...nodes }
+  for (const id of ids) {
+    const n = out[id]
+    if (!n) continue
+    const next = { ...n }
+    if (color) next.branchColor = color
+    else delete next.branchColor
+    out[id] = next
+  }
+  return out
+}
+
+export function setIcon(nodes: NodeMap, ids: readonly string[], icon: NodeIcon | null): NodeMap {
+  const out = { ...nodes }
+  for (const id of ids) {
+    const n = out[id]
+    if (!n) continue
+    const next = { ...n }
+    if (icon) next.icon = icon
+    else delete next.icon
+    out[id] = next
+  }
+  return out
+}
+
+export function setNotes(nodes: NodeMap, id: string, notes: string): NodeMap {
   const n = nodes[id]
   if (!n) return nodes
   const next = { ...n }
-  if (icon) next.icon = icon
-  else delete next.icon
+  if (notes.trim()) next.notes = notes
+  else delete next.notes
   return { ...nodes, [id]: next }
 }
 
-export function setCollapsedDeep(nodes: NodeMap, id: string, collapsed: boolean, includeSelf: boolean): NodeMap {
+/** Sets or clears (empty / invalid input) the hyperlink of a topic. Returns `null` for an invalid URL. */
+export function setLink(nodes: NodeMap, id: string, url: string): NodeMap | null {
+  const n = nodes[id]
+  if (!n) return nodes
+  const next = { ...n }
+  if (!url.trim()) delete next.link
+  else {
+    const safe = sanitizeUrl(url)
+    if (!safe) return null
+    next.link = safe
+  }
+  return { ...nodes, [id]: next }
+}
+
+export function setCollapsed(nodes: NodeMap, ids: readonly string[], collapsed: boolean): NodeMap {
   const out = { ...nodes }
-  const ids = [...(includeSelf ? [id] : []), ...descendantsOf(nodes, id)]
-  for (const k of ids) {
-    const n = out[k]
-    if (n && n.children.length) out[k] = { ...n, collapsed }
+  for (const id of ids) {
+    const n = out[id]
+    if (n && n.children.length && !!n.collapsed !== collapsed) out[id] = { ...n, collapsed }
   }
   return out
+}
+
+export function setCollapsedDeep(nodes: NodeMap, id: string, collapsed: boolean, includeSelf: boolean): NodeMap {
+  return setCollapsed(nodes, [...(includeSelf ? [id] : []), ...descendantsOf(nodes, id)], collapsed)
 }
 
 /** Expand every ancestor so `id` becomes visible. */
 export function revealNode(nodes: NodeMap, id: string): NodeMap {
   let out = nodes
-  let cur = nodes[id]
-  while (cur && cur.parentId) {
-    const p = out[cur.parentId]!
-    if (p.collapsed) out = { ...out, [p.id]: { ...p, collapsed: false } }
-    cur = nodes[cur.parentId]
+  for (const a of ancestorsOf(nodes, id)) {
+    const p = out[a]!
+    if (p.collapsed) out = { ...out, [a]: { ...p, collapsed: false } }
   }
   return out
 }
 
-/** Re-parent `id` under `newParentId` (appended, or at `index`). Refuses to move a node into itself. */
-export function moveNode(nodes: NodeMap, id: string, newParentId: string, index?: number): NodeMap {
-  const node = nodes[id]
-  const target = nodes[newParentId]
-  if (!node || !node.parentId || !target) return nodes
-  if (id === newParentId || descendantsOf(nodes, id).includes(newParentId)) return nodes
-  const oldParent = nodes[node.parentId]!
-  const oldChildren = oldParent.children.filter((c) => c !== id)
-  const base = oldParent.id === newParentId ? oldChildren : target.children
-  const at = index === undefined ? base.length : Math.min(Math.max(0, index), base.length)
-  const newChildren = [...base.slice(0, at), id, ...base.slice(at)]
+/**
+ * "Show levels": topics up to `level` stay open, deeper branches are collapsed.
+ * `level = Infinity` expands everything.
+ */
+export function showLevels(doc: Doc, level: number): NodeMap {
+  const out = { ...doc.nodes }
+  const walk = (id: string, depth: number) => {
+    const n = out[id]!
+    if (n.children.length) {
+      const collapsed = depth >= level
+      if (!!n.collapsed !== collapsed) out[id] = { ...n, collapsed }
+      for (const c of n.children) walk(c, depth + 1)
+    }
+  }
+  walk(doc.rootId, 0)
+  for (const f of floatingIds(doc.nodes, doc.rootId)) walk(f, 1)
+  return out
+}
+
+/** Applies a layout to a single branch (`undefined` removes the override). */
+export function setBranchLayout(nodes: NodeMap, id: string, layout: BranchLayout | undefined): NodeMap {
+  const n = nodes[id]
+  if (!n) return nodes
+  const next = { ...n }
+  if (layout) next.layout = layout
+  else delete next.layout
+  return { ...nodes, [id]: next }
+}
+
+/**
+ * Switching the layout of the whole map never deletes anything: manual positions are kept in the data,
+ * only whether they are honoured changes. Entering Manual layout pins every topic where it currently is
+ * (`positions` = the positions computed by the layout engine), unless positions were stored before.
+ */
+export function applyMapLayout(doc: Doc, layout: MindMapLayout, positions?: Record<string, Point>): NodeMap {
+  const nodes = { ...doc.nodes }
+  const main = [doc.rootId, ...descendantsOf(doc.nodes, doc.rootId)]
+  if (layout === 'manual') {
+    const hasStored = main.some((id) => id !== doc.rootId && doc.nodes[id]!.position)
+    for (const id of main) {
+      if (id === doc.rootId) continue
+      const n = nodes[id]!
+      if (hasStored && n.position) nodes[id] = { ...n, layoutMode: 'manual' }
+      else if (!hasStored && positions?.[id]) nodes[id] = { ...n, layoutMode: 'manual', position: { ...positions[id]! } }
+    }
+  } else {
+    for (const id of main) {
+      const n = nodes[id]!
+      if (n.layoutMode === 'manual') nodes[id] = { ...n, layoutMode: 'auto' }
+    }
+  }
+  return nodes
+}
+
+/* ------------------------------------------------------------------ */
+/* Cross connections                                                   */
+/* ------------------------------------------------------------------ */
+
+export function addConnection(doc: Doc, fromId: string, toId: string, style?: ConnectionStyle): { doc: Doc; id: string } | null {
+  if (fromId === toId || !doc.nodes[fromId] || !doc.nodes[toId]) return null
+  const dup = doc.connections.find((c) => (c.fromId === fromId && c.toId === toId) || (c.fromId === toId && c.toId === fromId))
+  if (dup) return null
+  const c: MindMapConnection = { id: uid('c'), fromId, toId, ...(style ? { style } : {}) }
+  return { doc: { ...doc, connections: [...doc.connections, c] }, id: c.id }
+}
+
+export function updateConnection(doc: Doc, id: string, patch: Partial<Omit<MindMapConnection, 'id' | 'style'>> & { style?: Partial<ConnectionStyle> | null }): Doc {
   return {
-    ...nodes,
-    [oldParent.id]: { ...oldParent, children: oldChildren },
-    [newParentId]: { ...target, collapsed: false, children: newChildren },
-    [id]: { ...node, parentId: newParentId },
+    ...doc,
+    connections: doc.connections.map((c) => {
+      if (c.id !== id) return c
+      const { style, ...rest } = patch
+      const next: MindMapConnection = { ...c, ...rest }
+      if (style !== undefined) {
+        const merged = style === null ? undefined : prune({ ...c.style, ...style })
+        if (merged) next.style = merged
+        else delete next.style
+      }
+      if (next.label === '' || next.label === undefined) delete next.label
+      return next
+    }),
   }
 }
 
-export function indentNode(nodes: NodeMap, id: string): NodeMap | null {
-  const node = nodes[id]
-  if (!node?.parentId) return null
-  const parent = nodes[node.parentId]!
-  const at = parent.children.indexOf(id)
-  if (at <= 0) return null
-  return moveNode(nodes, id, parent.children[at - 1]!)
+export const removeConnection = (doc: Doc, id: string): Doc => ({ ...doc, connections: doc.connections.filter((c) => c.id !== id) })
+
+/* ------------------------------------------------------------------ */
+/* Boundaries                                                          */
+/* ------------------------------------------------------------------ */
+
+export function addBoundary(doc: Doc, ids: readonly string[]): { doc: Doc; id: string } | null {
+  const roots = topLevelIds(doc.nodes, ids).filter((id) => doc.nodes[id])
+  if (!roots.length) return null
+  const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x) => b.includes(x))
+  if (doc.boundaries.some((b) => same(b.nodeIds, roots))) return null
+  const b: MindMapBoundary = { id: uid('b'), nodeIds: roots }
+  return { doc: { ...doc, boundaries: [...doc.boundaries, b] }, id: b.id }
 }
 
-export function outdentNode(nodes: NodeMap, id: string): NodeMap | null {
-  const node = nodes[id]
-  if (!node?.parentId) return null
-  const parent = nodes[node.parentId]!
-  if (!parent.parentId) return null
-  const grand = nodes[parent.parentId]!
-  return moveNode(nodes, id, grand.id, grand.children.indexOf(parent.id) + 1)
-}
+export const updateBoundary = (doc: Doc, id: string, patch: Partial<Omit<MindMapBoundary, 'id'>>): Doc => ({
+  ...doc,
+  boundaries: doc.boundaries.map((b) => (b.id === id ? { ...b, ...patch } : b)),
+})
+
+export const removeBoundary = (doc: Doc, id: string): Doc => ({ ...doc, boundaries: doc.boundaries.filter((b) => b.id !== id) })

@@ -1,9 +1,38 @@
 import { create } from 'zustand'
-import type { LayoutType, MindMap, NodeIcon, NodeStyle, ThemeId, ViewMode } from '@/types'
-import { ensureSeeded, mapRepository } from '@/services/mapRepository'
+import type {
+  BranchLayout,
+  ConnectionStyle,
+  MindMap,
+  MindMapBoundary,
+  MindMapContent,
+  MindMapLayout,
+  MindMapRevision,
+  NodeIcon,
+  Point,
+  ThemeId,
+  ViewMode,
+  Viewport,
+} from '@/types'
+import { ensureSeeded, mapRepository, revisionRepository } from '@/services/mapRepository'
 import { layoutFor } from '@/features/editor/engine/layoutCache'
+import type { DropTarget } from '@/features/editor/engine/dnd'
+import type { LayoutResult } from '@/features/editor/engine/layout'
 import * as ops from '@/features/editor/model/operations'
-import { dfsOrder } from '@/utils/tree'
+import { extractClip, pasteClip, rememberClip, resolvePaste, type ClipPayload } from '@/features/editor/model/clipboard'
+import {
+  createHistory,
+  dropCurrent,
+  jump,
+  pushEntry,
+  redo as redoHistory,
+  replaceCurrent,
+  undo as undoHistory,
+  type History,
+  type PushOptions,
+} from '@/features/editor/model/history'
+import { descendantsOf, dfsOrder, docOf, floatingIds, topLevelIds, type Doc } from '@/utils/tree'
+import { flushSave, markDirty, noteRevisionBase, resetSaveState, scheduleViewportSave, setViewportProvider, snapshotIfChanged, AUTO_REVISION_INTERVAL_MS } from './autosave'
+import { useUiStore } from './uiStore'
 
 export interface Camera {
   x: number
@@ -11,33 +40,48 @@ export interface Camera {
   k: number
 }
 
-interface Snapshot {
-  title: string
-  themeId: ThemeId
-  layout: LayoutType
-  nodes: MindMap['nodes']
-}
+/** The undoable part of a map. */
+type Snapshot = Pick<MindMapContent, 'title' | 'themeId' | 'layout' | 'nodes' | 'connections' | 'boundaries'>
 
-export interface TimelineEntry {
-  label: string
-  at: number
-  snap: Snapshot
-}
+export type TimelineEntry = History<Snapshot>['entries'][number]
 
-export const ZOOM_MIN = 0.2
-export const ZOOM_MAX = 3
-const HISTORY_LIMIT = 100
+export const ZOOM_MIN = 0.1
+export const ZOOM_MAX = 4
 
-const snapOf = (m: MindMap): Snapshot => ({ title: m.title, themeId: m.themeId, layout: m.layout, nodes: m.nodes })
+const snapOf = (m: MindMap): Snapshot => ({ title: m.title, themeId: m.themeId, layout: m.layout, nodes: m.nodes, connections: m.connections, boundaries: m.boundaries })
 const clampZoom = (k: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, k))
+
+/** Transient state while a branch is being dragged (not part of the history). */
+export interface DragPreview {
+  /** top-most dragged topics */
+  ids: string[]
+  /** world-space displacement of the pointer since the drag began */
+  dx: number
+  dy: number
+  drop: DropTarget | null
+}
+
+export interface ConnectMode {
+  fromId: string
+}
 
 interface EditorState {
   map: MindMap | null
   status: 'idle' | 'loading' | 'ready' | 'missing'
+  history: History<Snapshot>
+  /** @deprecated alias of `history.entries` / `history.cursor` for the History menu */
   timeline: TimelineEntry[]
   cursor: number
+
+  /** All selected topics; `selectedId` is the primary one (the last clicked). */
+  selectedIds: string[]
   selectedId: string | null
+  selectedConnectionId: string | null
+  selectedBoundaryId: string | null
+  connectMode: ConnectMode | null
   editing: { id: string; draft: string; isNew: boolean } | null
+  drag: DragPreview | null
+
   viewMode: ViewMode
   focusMode: boolean
   presenting: boolean
@@ -45,46 +89,91 @@ interface EditorState {
   searchOpen: boolean
   searchQuery: string
   searchIndex: number
+
   camera: Camera
   animateCamera: boolean
-  viewport: { w: number; h: number }
-  pendingFit: boolean
+  /** Size of the canvas element in screen px. */
+  canvas: { w: number; h: number }
+  /** What to do once the canvas has a size: fit the map, or restore the last viewport. */
+  pendingView: 'fit' | Viewport | null
+
   exportOpen: boolean
   shortcutsOpen: boolean
+  notesFor: string | null
+  linkFor: string | null
+  versionsOpen: boolean
 
   load: (id: string) => Promise<void>
   unload: () => void
-  setViewport: (w: number, h: number) => void
+  setCanvasSize: (w: number, h: number) => void
   setCamera: (cam: Camera, animate?: boolean) => void
   zoomBy: (factor: number) => void
   zoomTo: (k: number) => void
   fit: (animate?: boolean) => void
   centerOn: (id: string, animate?: boolean, k?: number) => void
   recenter: () => void
+  applyPendingView: () => void
+  getViewport: () => Viewport | undefined
+  screenToWorld: (sx: number, sy: number) => Point
 
   select: (id: string | null) => void
+  toggleSelect: (id: string) => void
+  selectMany: (ids: string[], primary?: string | null) => void
+  selectAll: () => void
+  selectBranch: (id?: string | null) => void
+  selectSiblings: (id?: string | null) => void
+  selectConnection: (id: string | null) => void
+  selectBoundary: (id: string | null) => void
   startEdit: (id?: string | null, isNew?: boolean) => void
   setDraft: (text: string) => void
   commitEdit: () => void
   cancelEdit: () => void
 
   addChild: (parentId?: string | null) => void
-  addSibling: (id?: string | null) => void
+  addSibling: (id?: string | null, where?: 'after' | 'before') => void
+  addFloating: (position?: Point) => void
   deleteNode: (id?: string | null) => void
   duplicateNode: (id?: string | null) => void
+  copy: () => string | null
+  cut: () => string | null
+  paste: (text?: string, at?: Point) => boolean
+  hasClipboard: () => boolean
+  dropNodes: (ids: string[], drop: Extract<DropTarget, { kind: 'child' }>) => void
+  moveFree: (ids: string[], dx: number, dy: number) => void
+  detachToFloating: (id?: string | null) => void
+  reorder: (delta: -1 | 1, id?: string | null) => void
+  setDrag: (drag: DragPreview | null) => void
+
   toggleCollapse: (id?: string | null) => void
   collapseBranch: (id: string, collapsed: boolean) => void
   setAllCollapsed: (collapsed: boolean) => void
+  showLevels: (level: number) => void
   indent: (id?: string | null) => void
   outdent: (id?: string | null) => void
-  updateStyle: (patch: Partial<NodeStyle>, ids?: string[]) => void
+
+  updateStyle: (patch: Parameters<typeof ops.patchStyle>[2], ids?: string[]) => void
+  toggleBold: () => void
+  toggleItalic: () => void
   resetStyle: (id?: string | null) => void
-  setBranchColor: (id: string, color: string | null) => void
+  setBranchColor: (id: string | null, color: string | null) => void
   setIcon: (icon: NodeIcon | null, id?: string | null) => void
+  setNotes: (id: string, notes: string) => void
+  setLink: (id: string, url: string) => boolean
   setTheme: (id: ThemeId) => void
-  setLayout: (layout: LayoutType) => void
+  setLayout: (layout: MindMapLayout) => void
+  setBranchLayout: (layout: BranchLayout | undefined, id?: string | null) => void
   setTitle: (title: string) => void
   navigate: (dir: 'up' | 'down' | 'left' | 'right') => void
+
+  startConnect: (fromId?: string | null) => void
+  cancelConnect: () => void
+  completeConnect: (toId: string) => void
+  addConnection: (fromId: string, toId: string, style?: ConnectionStyle) => string | null
+  updateConnection: (id: string, patch: Parameters<typeof ops.updateConnection>[2], key?: string) => void
+  removeConnection: (id: string) => void
+  addBoundary: (ids?: string[]) => void
+  updateBoundary: (id: string, patch: Partial<Omit<MindMapBoundary, 'id'>>, key?: string) => void
+  removeBoundary: (id: string) => void
 
   undo: () => void
   redo: () => void
@@ -101,67 +190,161 @@ interface EditorState {
   stepPresentation: (delta: 1 | -1) => void
   setExportOpen: (open: boolean) => void
   setShortcutsOpen: (open: boolean) => void
+  setNotesFor: (id: string | null) => void
+  setLinkFor: (id: string | null) => void
+  setVersionsOpen: (open: boolean) => void
+  saveVersion: (label?: string) => Promise<MindMapRevision | null>
+  restoreRevision: (rev: MindMapRevision) => Promise<void>
   /** library-level fields (not undoable): favourite / trash */
   patchMeta: (patch: Partial<Pick<MindMap, 'favorite' | 'trashedAt'>>) => void
 }
 
+/** Topics matching a query in their text or notes, in document order. */
 export function searchMatches(map: MindMap | null, query: string): string[] {
   const q = query.trim().toLowerCase()
   if (!map || !q) return []
-  return dfsOrder(map.nodes, map.rootId).filter((id) => map.nodes[id]!.text.toLowerCase().includes(q))
+  return dfsOrder(map.nodes, map.rootId).filter((id) => {
+    const n = map.nodes[id]!
+    return n.text.toLowerCase().includes(q) || (n.notes?.toLowerCase().includes(q) ?? false)
+  })
 }
 
+const EMPTY_HISTORY: History<Snapshot> = { entries: [], cursor: 0 }
+
 export const useEditorStore = create<EditorState>((set, get) => {
-  /** Record an undoable change. */
-  const commit = (label: string, patch: Partial<Snapshot>, extra: Partial<EditorState> = {}) => {
-    const { map, timeline, cursor } = get()
+  /** Applies a history change to the store and keeps the legacy `timeline` / `cursor` mirrors in sync. */
+  const setHistory = (history: History<Snapshot>, extra: Partial<EditorState> = {}) => set({ history, timeline: history.entries, cursor: history.cursor, ...extra })
+
+  const selection = (ids: string[], primary?: string | null): Partial<EditorState> => ({
+    selectedIds: ids,
+    selectedId: primary === undefined ? (ids[ids.length - 1] ?? null) : primary,
+    selectedConnectionId: null,
+    selectedBoundaryId: null,
+  })
+
+  /** Record an undoable change. Pass `opts.key` for continuous operations so they merge into one step. */
+  const commit = (label: string, patch: Partial<Snapshot>, extra: Partial<EditorState> = {}, opts: PushOptions = {}) => {
+    const { map, history } = get()
     if (!map) return
     const next: MindMap = { ...map, ...patch, updatedAt: Date.now() }
-    const tl = [...timeline.slice(0, cursor + 1), { label, at: Date.now(), snap: snapOf(next) }].slice(-HISTORY_LIMIT)
-    set({ map: next, timeline: tl, cursor: tl.length - 1, ...extra })
+    setHistory(pushEntry(history, label, snapOf(next), opts), { map: next, ...extra })
   }
 
   const applySnapshot = (index: number) => {
-    const { map, timeline, selectedId } = get()
-    const entry = timeline[index]
+    const { map, history, selectedIds } = get()
+    const entry = history.entries[index]
     if (!map || !entry) return
     const next: MindMap = { ...map, ...entry.snap, updatedAt: Date.now() }
+    const keep = selectedIds.filter((id) => next.nodes[id])
     set({
       map: next,
-      cursor: index,
       editing: null,
-      selectedId: selectedId && next.nodes[selectedId] ? selectedId : next.rootId,
+      connectMode: null,
+      drag: null,
+      ...selection(keep.length ? keep : [next.rootId]),
     })
+    setHistory(jump(history, index))
   }
 
-  /** Drop the latest timeline entry (used when a freshly added topic is left empty). */
+  /** Drop the latest history entry (used when a freshly added topic is left empty). */
   const discardLast = () => {
-    const { timeline, cursor } = get()
-    if (cursor <= 0) return
-    set({ timeline: timeline.slice(0, cursor) })
-    applySnapshot(cursor - 1)
+    const { history } = get()
+    if (history.cursor <= 0) return
+    const prev = dropCurrent(history)
+    setHistory(prev)
+    applySnapshot(prev.cursor)
+  }
+
+  const doc = (): Doc | null => {
+    const m = get().map
+    return m ? docOf(m) : null
   }
 
   const target = (id?: string | null) => id ?? get().selectedId
+  /** The topics an action applies to: the whole selection when `id` is part of it, else just `id`. */
+  const targets = (id?: string | null): string[] => {
+    const { selectedIds, selectedId } = get()
+    if (id) return selectedIds.includes(id) ? selectedIds : [id]
+    return selectedIds.length ? selectedIds : selectedId ? [selectedId] : []
+  }
 
   const moveCamera = (cam: Camera, animate: boolean) => set({ camera: cam, animateCamera: animate })
 
   const centerOnItem = (id: string, animate: boolean, k?: number) => {
-    const { map, viewport, camera } = get()
+    const { map, canvas, camera } = get()
     if (!map) return
     const item = layoutFor(map).items[id]
     if (!item) return
     const kk = clampZoom(k ?? camera.k)
-    moveCamera({ k: kk, x: viewport.w / 2 - (item.x + item.w / 2) * kk, y: viewport.h / 2 - (item.y + item.h / 2) * kk }, animate)
+    moveCamera({ k: kk, x: canvas.w / 2 - (item.x + item.w / 2) * kk, y: canvas.h / 2 - (item.y + item.h / 2) * kk }, animate)
   }
+
+  /** Pan only when the freshly created topic is outside the visible area. */
+  const centerIfOffscreen = (id: string) => {
+    const { map, camera, canvas } = get()
+    if (!map || !canvas.w) return
+    const it = layoutFor(map).items[id]
+    if (!it) return
+    const sx = camera.x + it.x * camera.k
+    const sy = camera.y + it.y * camera.k
+    const m = 80
+    if (sx < m || sy < m + 40 || sx + it.w * camera.k > canvas.w - m || sy + it.h * camera.k > canvas.h - m) centerOnItem(id, true)
+  }
+
+  const revealAndFocus = (id: string) => {
+    const { map } = get()
+    if (!map) return
+    const nodes = ops.revealNode(map.nodes, id)
+    if (nodes !== map.nodes) set({ map: { ...map, nodes } })
+    set(selection([id]))
+    requestAnimationFrame(() => centerOnItem(id, true))
+  }
+
+  /** Nearest visible topic in a direction (used when the hierarchy has no neighbour to offer). */
+  const nearestInDirection = (layout: LayoutResult, fromId: string, dir: 'up' | 'down' | 'left' | 'right'): string | null => {
+    const a = layout.items[fromId]!
+    const ax = a.x + a.w / 2
+    const ay = a.y + a.h / 2
+    let best: string | null = null
+    let bestScore = Infinity
+    for (const id of layout.order) {
+      if (id === fromId) continue
+      const b = layout.items[id]!
+      const dx = b.x + b.w / 2 - ax
+      const dy = b.y + b.h / 2 - ay
+      const along = dir === 'right' ? dx : dir === 'left' ? -dx : dir === 'down' ? dy : -dy
+      const across = dir === 'right' || dir === 'left' ? dy : dx
+      if (along <= 4 || Math.abs(across) > along * 1.4) continue
+      const score = along + Math.abs(across) * 1.6
+      if (score < bestScore) {
+        bestScore = score
+        best = id
+      }
+    }
+    return best
+  }
+
+  const viewportOf = (): Viewport | undefined => {
+    const { camera, canvas, map } = get()
+    if (!map || !canvas.w) return undefined
+    return { x: (canvas.w / 2 - camera.x) / camera.k, y: (canvas.h / 2 - camera.y) / camera.k, zoom: camera.k }
+  }
+
+  let revisionTimer: ReturnType<typeof setInterval> | undefined
 
   return {
     map: null,
     status: 'idle',
+    history: EMPTY_HISTORY,
     timeline: [],
     cursor: 0,
+    selectedIds: [],
     selectedId: null,
+    selectedConnectionId: null,
+    selectedBoundaryId: null,
+    connectMode: null,
     editing: null,
+    drag: null,
     viewMode: 'map',
     focusMode: false,
     presenting: false,
@@ -171,10 +354,13 @@ export const useEditorStore = create<EditorState>((set, get) => {
     searchIndex: 0,
     camera: { x: 0, y: 0, k: 1 },
     animateCamera: false,
-    viewport: { w: 0, h: 0 },
-    pendingFit: true,
+    canvas: { w: 0, h: 0 },
+    pendingView: 'fit',
     exportOpen: false,
     shortcutsOpen: false,
+    notesFor: null,
+    linkFor: null,
+    versionsOpen: false,
 
     load: async (id) => {
       const seq = ++loadSeq
@@ -188,86 +374,159 @@ export const useEditorStore = create<EditorState>((set, get) => {
         set({ status: 'missing', map: null })
         return
       }
-      set({
+      resetSaveState()
+      noteRevisionBase(map)
+      setViewportProvider(viewportOf)
+      clearInterval(revisionTimer)
+      revisionTimer = setInterval(() => {
+        const m = get().map
+        if (m) void snapshotIfChanged(m, 'Automatic version')
+      }, AUTO_REVISION_INTERVAL_MS)
+      setHistory(createHistory(snapOf(map), 'Opened map'), {
         map,
         status: 'ready',
-        timeline: [{ label: 'Opened map', at: Date.now(), snap: snapOf(map) }],
-        cursor: 0,
-        selectedId: null,
+        ...selection([], null),
         editing: null,
+        connectMode: null,
+        drag: null,
         viewMode: 'map',
         focusMode: false,
         presenting: false,
         searchOpen: false,
         searchQuery: '',
-        pendingFit: true,
+        notesFor: null,
+        linkFor: null,
+        versionsOpen: false,
+        pendingView: map.viewport ?? 'fit',
       })
     },
     unload: () => {
       loadSeq++
-      void flushSave()
-      set({ map: null, status: 'idle', timeline: [], cursor: 0, selectedId: null, editing: null, presenting: false })
+      clearInterval(revisionTimer)
+      const m = get().map
+      void flushSave().then(() => (m ? snapshotIfChanged(m, 'Automatic version') : undefined))
+      setViewportProvider(() => undefined)
+      setHistory(EMPTY_HISTORY, { map: null, status: 'idle', ...selection([], null), editing: null, presenting: false, drag: null, connectMode: null })
     },
 
-    setViewport: (w, h) => set({ viewport: { w, h } }),
-    setCamera: (cam, animate = false) => moveCamera(cam, animate),
+    setCanvasSize: (w, h) => set({ canvas: { w, h } }),
+    setCamera: (cam, animate = false) => {
+      moveCamera(cam, animate)
+      const m = get().map
+      if (m && get().status === 'ready') scheduleViewportSave(m.id, viewportOf)
+    },
     zoomBy: (factor) => {
-      const { camera, viewport } = get()
+      const { camera, canvas } = get()
       const k = clampZoom(camera.k * factor)
-      const cx = viewport.w / 2
-      const cy = viewport.h / 2
+      const cx = canvas.w / 2
+      const cy = canvas.h / 2
       const wx = (cx - camera.x) / camera.k
       const wy = (cy - camera.y) / camera.k
-      moveCamera({ k, x: cx - wx * k, y: cy - wy * k }, true)
+      get().setCamera({ k, x: cx - wx * k, y: cy - wy * k }, true)
     },
     zoomTo: (k) => {
-      const { camera, viewport } = get()
+      const { camera, canvas } = get()
       const kk = clampZoom(k)
-      const cx = viewport.w / 2
-      const cy = viewport.h / 2
+      const cx = canvas.w / 2
+      const cy = canvas.h / 2
       const wx = (cx - camera.x) / camera.k
       const wy = (cy - camera.y) / camera.k
-      moveCamera({ k: kk, x: cx - wx * kk, y: cy - wy * kk }, true)
+      get().setCamera({ k: kk, x: cx - wx * kk, y: cy - wy * kk }, true)
     },
     fit: (animate = true) => {
-      const { map, viewport } = get()
-      if (!map || !viewport.w) return
+      const { map, canvas } = get()
+      if (!map || !canvas.w) return
       const { bounds } = layoutFor(map)
-      const bw = bounds.maxX - bounds.minX
-      const bh = bounds.maxY - bounds.minY
-      const small = viewport.w < 640
+      const bw = Math.max(1, bounds.maxX - bounds.minX)
+      const bh = Math.max(1, bounds.maxY - bounds.minY)
+      const small = canvas.w < 640
       const padX = small ? 24 : 96
       const padTop = small ? 112 : 96
       const padBottom = small ? 88 : 96
-      const k = clampZoom(Math.min((viewport.w - padX * 2) / bw, (viewport.h - padTop - padBottom) / bh, 1.25))
+      const k = clampZoom(Math.min((canvas.w - padX * 2) / bw, (canvas.h - padTop - padBottom) / bh, 1.25))
       const cx = (bounds.minX + bounds.maxX) / 2
       const cy = (bounds.minY + bounds.maxY) / 2
-      moveCamera({ k, x: viewport.w / 2 - cx * k, y: padTop + (viewport.h - padTop - padBottom) / 2 - cy * k }, animate)
-      set({ pendingFit: false })
+      get().setCamera({ k, x: canvas.w / 2 - cx * k, y: padTop + (canvas.h - padTop - padBottom) / 2 - cy * k }, animate)
+      set({ pendingView: null })
     },
     centerOn: (id, animate = true, k) => centerOnItem(id, animate, k),
     recenter: () => {
       const { map } = get()
       if (map) centerOnItem(map.rootId, true)
     },
+    applyPendingView: () => {
+      const { pendingView, canvas } = get()
+      if (!pendingView || !canvas.w) return
+      if (pendingView === 'fit') {
+        get().fit(false)
+        return
+      }
+      const k = clampZoom(pendingView.zoom)
+      set({ camera: { k, x: canvas.w / 2 - pendingView.x * k, y: canvas.h / 2 - pendingView.y * k }, animateCamera: false, pendingView: null })
+    },
+    getViewport: viewportOf,
+    screenToWorld: (sx, sy) => {
+      const { camera } = get()
+      return { x: (sx - camera.x) / camera.k, y: (sy - camera.y) / camera.k }
+    },
 
+    /* ---------------------------- selection ---------------------------- */
     select: (id) => {
       const { editing } = get()
       if (editing && editing.id !== id) get().commitEdit()
-      set({ selectedId: id })
+      set(id ? selection([id], id) : selection([], null))
     },
+    toggleSelect: (id) => {
+      const { selectedIds, map } = get()
+      if (!map?.nodes[id]) return
+      if (get().editing) get().commitEdit()
+      const has = selectedIds.includes(id)
+      const ids = has ? selectedIds.filter((x) => x !== id) : [...selectedIds, id]
+      set(selection(ids, has ? (ids[ids.length - 1] ?? null) : id))
+    },
+    selectMany: (ids, primary) => {
+      const { map } = get()
+      const valid = ids.filter((id) => map?.nodes[id])
+      set(selection(valid, primary === undefined ? undefined : primary))
+    },
+    selectAll: () => {
+      const { map } = get()
+      if (!map) return
+      const visible = layoutFor(map).order
+      set(selection(visible, get().selectedId ?? visible[0] ?? null))
+    },
+    selectBranch: (id) => {
+      const { map } = get()
+      const nid = target(id)
+      if (!map || !nid || !map.nodes[nid]) return
+      const layout = layoutFor(map)
+      const ids = [nid, ...descendantsOf(map.nodes, nid).filter((d) => layout.items[d])]
+      set(selection(ids, nid))
+    },
+    selectSiblings: (id) => {
+      const { map } = get()
+      const nid = target(id)
+      const n = nid ? map?.nodes[nid] : undefined
+      if (!map || !nid || !n) return
+      const sibs = n.parentId ? map.nodes[n.parentId]!.children : [nid]
+      set(selection(sibs, nid))
+    },
+    selectConnection: (id) => set({ selectedConnectionId: id, selectedBoundaryId: null, selectedIds: [], selectedId: null }),
+    selectBoundary: (id) => set({ selectedBoundaryId: id, selectedConnectionId: null, selectedIds: [], selectedId: null }),
+
+    /* ------------------------------ editing ----------------------------- */
     startEdit: (id, isNew = false) => {
       const { map } = get()
       const nid = target(id)
       if (!map || !nid || !map.nodes[nid]) return
-      set({ selectedId: nid, editing: { id: nid, draft: map.nodes[nid]!.text, isNew } })
+      set({ ...selection([nid], nid), editing: { id: nid, draft: map.nodes[nid]!.text, isNew }, connectMode: null })
     },
     setDraft: (text) => {
       const e = get().editing
       if (e) set({ editing: { ...e, draft: text } })
     },
     commitEdit: () => {
-      const { editing, map } = get()
+      const { editing, map, history } = get()
       if (!editing || !map) return
       const node = map.nodes[editing.id]
       set({ editing: null })
@@ -275,18 +534,16 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const text = editing.draft.replace(/\s+$/g, '')
       if (editing.isNew) {
         if (!text) {
-          // an empty new topic is discarded
-          discardLast()
+          discardLast() // an empty new topic is discarded
           return
         }
-        const { timeline, cursor } = get()
+        // the text belongs to the "add topic" step: one undo removes both
         const nodes = ops.patchNode(map.nodes, editing.id, { text })
-        const entry = timeline[cursor]!
-        const tl = timeline.map((e, i) => (i === cursor ? { ...entry, snap: { ...entry.snap, nodes } } : e))
-        set({ map: { ...map, nodes, updatedAt: Date.now() }, timeline: tl })
+        const next: MindMap = { ...map, nodes, updatedAt: Date.now() }
+        setHistory(replaceCurrent(history, snapOf(next)), { map: next })
         return
       }
-      if (text !== node.text && text) commit('Edit topic', { nodes: ops.patchNode(map.nodes, editing.id, { text }) })
+      if (text !== node.text && text) commit('Edit topic', { nodes: ops.patchNode(map.nodes, editing.id, { text }) }, {}, { key: `text:${editing.id}` })
     },
     cancelEdit: () => {
       const { editing } = get()
@@ -295,6 +552,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       if (editing.isNew) discardLast()
     },
 
+    /* ------------------------------ creation ---------------------------- */
     addChild: (parentId) => {
       const { map } = get()
       const pid = target(parentId) ?? map?.rootId
@@ -303,35 +561,128 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const cur = get().map
       if (!cur || !cur.nodes[pid]) return // the node vanished (e.g. an empty new topic was discarded)
       const res = ops.addChild(cur.nodes, pid)
-      commit('Add topic', { nodes: res.nodes }, { selectedId: res.id, editing: { id: res.id, draft: '', isNew: true } })
+      commit('Add topic', { nodes: res.nodes }, { ...selection([res.id], res.id), editing: { id: res.id, draft: '', isNew: true } })
       requestAnimationFrame(() => centerIfOffscreen(res.id))
     },
-    addSibling: (id) => {
+    addSibling: (id, where = 'after') => {
       const { map } = get()
       const nid = target(id) ?? map?.rootId
       if (!map || !nid || !map.nodes[nid]) return
       get().commitEdit()
       const cur = get().map
       if (!cur || !cur.nodes[nid]) return
-      const res = ops.addSibling(cur.nodes, nid)
-      commit('Add topic', { nodes: res.nodes }, { selectedId: res.id, editing: { id: res.id, draft: '', isNew: true } })
+      const res = ops.addSibling(cur.nodes, nid, '', where)
+      commit('Add topic', { nodes: res.nodes }, { ...selection([res.id], res.id), editing: { id: res.id, draft: '', isNew: true } })
       requestAnimationFrame(() => centerIfOffscreen(res.id))
     },
+    addFloating: (position) => {
+      const d = doc()
+      const { canvas } = get()
+      if (!d) return
+      get().commitEdit()
+      const at = position ?? get().screenToWorld(canvas.w / 2, canvas.h / 2)
+      const res = ops.addFloating(d, at)
+      commit('Add floating topic', { nodes: res.nodes }, { ...selection([res.id], res.id), editing: { id: res.id, draft: '', isNew: true } })
+    },
     deleteNode: (id) => {
-      const { map } = get()
-      const nid = target(id)
-      if (!map || !nid) return
-      const res = ops.removeNode(map.nodes, nid)
-      if (!res) return
-      commit('Delete topic', { nodes: res.nodes }, { selectedId: res.next, editing: null })
+      const d = doc()
+      const ids = targets(id)
+      if (!d || !ids.length) return
+      const res = ops.removeNodes(d, ids)
+      if (!res) return // the central topic can't be deleted
+      commit('Delete topic', { nodes: res.doc.nodes, connections: res.doc.connections, boundaries: res.doc.boundaries }, { ...selection([res.next], res.next), editing: null })
     },
     duplicateNode: (id) => {
-      const { map } = get()
-      const nid = target(id)
-      if (!map || !nid) return
-      const res = ops.duplicateNode(map.nodes, nid)
-      if (res) commit('Duplicate topic', { nodes: res.nodes }, { selectedId: res.id })
+      const d = doc()
+      const ids = targets(id)
+      if (!d || !ids.length) return
+      const res = ops.duplicateNodes(d, ids)
+      if (res) commit('Duplicate topic', { nodes: res.doc.nodes, connections: res.doc.connections }, selection(res.ids))
     },
+
+    /* ----------------------------- clipboard ---------------------------- */
+    copy: () => {
+      const d = doc()
+      const ids = targets()
+      if (!d || !ids.length) return null
+      const payload = extractClip(d, ids)
+      return payload ? rememberClip(payload) : null
+    },
+    cut: () => {
+      const text = get().copy()
+      if (text === null) return null
+      const ids = targets().filter((id) => id !== get().map?.rootId)
+      if (ids.length) get().deleteNode(ids[0])
+      return text
+    },
+    paste: (text, at) => {
+      const d = doc()
+      if (!d) return false
+      const payload: ClipPayload | null = resolvePaste(text ?? '')
+      if (!payload) return false
+      get().commitEdit()
+      const sel = get().selectedId
+      const parentId = sel && get().map?.nodes[sel] ? sel : d.rootId
+      const res = pasteClip(d, payload, at ? { position: at } : { parentId })
+      if (!res) return false
+      commit('Paste', { nodes: res.doc.nodes, connections: res.doc.connections }, selection(res.ids))
+      requestAnimationFrame(() => res.ids[0] && centerIfOffscreen(res.ids[0]))
+      return true
+    },
+    hasClipboard: () => resolvePaste('') !== null,
+
+    /* ----------------------------- movement ----------------------------- */
+    setDrag: (drag) => set({ drag }),
+    dropNodes: (ids, drop) => {
+      const d = doc()
+      if (!d) return
+      const moving = topLevelIds(d.nodes, ids.filter((id) => id !== d.rootId))
+      const next = ops.moveNodes(d, moving, { parentId: drop.parentId, index: drop.index, side: drop.side })
+      if (!next) return
+      // no history entry when the topics ended up exactly where they were
+      const changed = moving.some((id) => d.nodes[id]!.parentId !== next.nodes[id]!.parentId || d.nodes[id]!.order !== next.nodes[id]!.order || d.nodes[id]!.side !== next.nodes[id]!.side || d.nodes[id]!.layoutMode !== next.nodes[id]!.layoutMode)
+      if (!changed) return
+      commit('Move topic', { nodes: next.nodes }, selection(moving))
+    },
+    moveFree: (ids, dx, dy) => {
+      const { map } = get()
+      if (!map || (!dx && !dy)) return
+      const layout = layoutFor(map)
+      let cur: Doc = docOf(map)
+      for (const id of topLevelIds(map.nodes, ids.filter((x) => x !== map.rootId))) {
+        const it = layout.items[id]
+        const n = cur.nodes[id]
+        if (!it || !n) continue
+        if (n.parentId && map.layout !== 'manual') {
+          // dropped in empty space in an automatic layout: the branch becomes a floating topic
+          const detached = ops.detachToFloating(cur, id, { x: it.x + dx, y: it.y + dy })
+          if (detached) cur = detached
+          continue
+        }
+        let nodes = ops.translatePositions(cur.nodes, [id], dx, dy)
+        if (!nodes[id]!.position) nodes = ops.setPositions(nodes, { [id]: { x: it.x + dx, y: it.y + dy } })
+        else if (nodes[id]!.layoutMode !== 'manual') nodes = ops.patchNode(nodes, id, { layoutMode: 'manual' })
+        cur = { ...cur, nodes }
+      }
+      commit('Move topic', { nodes: cur.nodes })
+    },
+    detachToFloating: (id) => {
+      const d = doc()
+      const nid = target(id)
+      const { map } = get()
+      if (!d || !nid || !map) return
+      const it = layoutFor(map).items[nid]
+      const res = ops.detachToFloating(d, nid, it ? { x: it.x + 40, y: it.y + 40 } : { x: 0, y: 0 })
+      if (res) commit('Detach topic', { nodes: res.nodes }, selection([nid], nid))
+    },
+    reorder: (delta, id) => {
+      const d = doc()
+      const nid = target(id)
+      if (!d || !nid) return
+      const res = ops.reorder(d, nid, delta)
+      if (res) commit('Reorder topic', { nodes: res.nodes }, {}, { key: `reorder:${nid}` })
+    },
+
     toggleCollapse: (id) => {
       const { map } = get()
       const nid = target(id)
@@ -348,53 +699,85 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const { map } = get()
       if (!map) return
       // the central topic always stays open
-      const nodes = ops.setCollapsedDeep(map.nodes, map.rootId, collapsed, false)
+      let nodes = ops.setCollapsedDeep(map.nodes, map.rootId, collapsed, false)
+      for (const f of floatingIds(map.nodes, map.rootId)) nodes = ops.setCollapsedDeep(nodes, f, collapsed, true)
       commit(collapsed ? 'Collapse all' : 'Expand all', { nodes })
       requestAnimationFrame(() => get().fit(true))
     },
+    showLevels: (level) => {
+      const d = doc()
+      if (!d) return
+      commit(Number.isFinite(level) ? `Show ${level} level${level === 1 ? '' : 's'}` : 'Show all levels', { nodes: ops.showLevels(d, level) })
+      requestAnimationFrame(() => get().fit(true))
+    },
     indent: (id) => {
-      const { map } = get()
+      const d = doc()
       const nid = target(id)
-      if (!map || !nid) return
-      const nodes = ops.indentNode(map.nodes, nid)
-      if (nodes) commit('Indent topic', { nodes })
+      if (!d || !nid) return
+      const res = ops.indentNode(d, nid)
+      if (res) commit('Indent topic', { nodes: res.nodes })
     },
     outdent: (id) => {
-      const { map } = get()
+      const d = doc()
       const nid = target(id)
-      if (!map || !nid) return
-      const nodes = ops.outdentNode(map.nodes, nid)
-      if (nodes) commit('Outdent topic', { nodes })
+      if (!d || !nid) return
+      const res = ops.outdentNode(d, nid)
+      if (res) commit('Outdent topic', { nodes: res.nodes })
     },
+
+    /* ------------------------------- style ------------------------------ */
     updateStyle: (patch, ids) => {
       const { map } = get()
-      const list = ids ?? (get().selectedId ? [get().selectedId!] : [])
+      const list = ids ?? targets()
       if (!map || !list.length) return
-      commit('Change style', { nodes: ops.patchStyle(map.nodes, list, patch) })
+      const keys = Object.keys(patch).sort().join(',')
+      commit('Change style', { nodes: ops.patchStyle(map.nodes, list, patch) }, {}, { key: `style:${keys}:${list.join('|')}` })
+    },
+    toggleBold: () => {
+      const { map } = get()
+      const ids = targets()
+      if (!map || !ids.length) return
+      const it = layoutFor(map).items[ids[ids.length - 1]!]
+      if (it) get().updateStyle({ bold: it.style.fontWeight < 600 }, ids)
+    },
+    toggleItalic: () => {
+      const { map } = get()
+      const ids = targets()
+      if (!map || !ids.length) return
+      const it = layoutFor(map).items[ids[ids.length - 1]!]
+      if (it) get().updateStyle({ italic: !it.style.italic }, ids)
     },
     resetStyle: (id) => {
       const { map } = get()
-      const nid = target(id)
-      if (!map || !nid) return
-      const node = map.nodes[nid]!
-      const next = { ...node }
-      delete next.style
-      delete next.branchColor
-      commit('Reset style', { nodes: { ...map.nodes, [nid]: next } })
+      const ids = targets(id)
+      if (!map || !ids.length) return
+      commit('Reset style', { nodes: ops.resetStyle(map.nodes, ids) })
     },
     setBranchColor: (id, color) => {
       const { map } = get()
-      if (!map) return
-      const node = { ...map.nodes[id]! }
-      if (color) node.branchColor = color
-      else delete node.branchColor
-      commit('Change branch colour', { nodes: { ...map.nodes, [id]: node } })
+      const ids = id ? targets(id) : targets()
+      if (!map || !ids.length) return
+      commit('Change branch colour', { nodes: ops.setBranchColor(map.nodes, ids, color) }, {}, { key: `branch:${ids.join('|')}` })
     },
     setIcon: (icon, id) => {
       const { map } = get()
-      const nid = target(id)
-      if (!map || !nid) return
-      commit(icon ? 'Set icon' : 'Remove icon', { nodes: ops.setIcon(map.nodes, nid, icon) })
+      const ids = targets(id)
+      if (!map || !ids.length) return
+      commit(icon ? 'Set icon' : 'Remove icon', { nodes: ops.setIcon(map.nodes, ids, icon) })
+    },
+    setNotes: (id, notes) => {
+      const { map } = get()
+      if (!map?.nodes[id]) return
+      if ((map.nodes[id]!.notes ?? '') === notes.trim() && notes.trim()) return
+      commit(notes.trim() ? 'Edit note' : 'Remove note', { nodes: ops.setNotes(map.nodes, id, notes) }, {}, { key: `notes:${id}` })
+    },
+    setLink: (id, url) => {
+      const { map } = get()
+      if (!map?.nodes[id]) return false
+      const nodes = ops.setLink(map.nodes, id, url)
+      if (!nodes) return false
+      commit(url.trim() ? 'Set link' : 'Remove link', { nodes })
+      return true
     },
     setTheme: (id) => {
       const { map } = get()
@@ -403,62 +786,158 @@ export const useEditorStore = create<EditorState>((set, get) => {
     setLayout: (layout) => {
       const { map } = get()
       if (!map || map.layout === layout) return
-      commit('Change layout', { layout })
+      let nodes = map.nodes
+      if (layout === 'manual') {
+        const l = layoutFor(map)
+        const positions: Record<string, Point> = {}
+        for (const id of l.order) {
+          const it = l.items[id]!
+          if (id !== map.rootId && !it.floating) positions[id] = { x: it.x, y: it.y }
+        }
+        nodes = ops.applyMapLayout(docOf(map), 'manual', positions)
+      } else {
+        nodes = ops.applyMapLayout(docOf(map), layout)
+      }
+      commit('Change layout', { layout, nodes })
       requestAnimationFrame(() => get().fit(true))
+    },
+    setBranchLayout: (layout, id) => {
+      const { map } = get()
+      const nid = target(id)
+      if (!map || !nid) return
+      commit(layout ? 'Change branch layout' : 'Reset branch layout', { nodes: ops.setBranchLayout(map.nodes, nid, layout) })
     },
     setTitle: (title) => {
       const { map } = get()
       const t = title.trim() || 'Untitled mind map'
-      if (map && map.title !== t) commit('Rename map', { title: t })
+      if (map && map.title !== t) commit('Rename map', { title: t }, {}, { key: 'title' })
     },
+
     navigate: (dir) => {
       const { map, selectedId } = get()
       if (!map) return
       const layout = layoutFor(map)
-      const cur = layout.items[selectedId ?? map.rootId]
-      if (!cur) return
-      if (!selectedId) {
-        set({ selectedId: map.rootId })
+      if (!selectedId || !layout.items[selectedId]) {
+        set(selection([map.rootId], map.rootId))
         return
       }
-      const vertical = layout.layout === 'org'
-      const toParent = vertical ? 'up' : cur.side === 'left' ? 'right' : 'left'
-      const toChild = vertical ? 'down' : cur.side === 'left' ? 'left' : 'right'
+      const cur = layout.items[selectedId]!
       const node = map.nodes[cur.id]!
-      if (dir === toParent) {
-        if (cur.parentId) set({ selectedId: cur.parentId })
-        return
+      const go = (id: string | null | undefined) => {
+        if (id) set(selection([id], id))
+        return !!id
       }
-      if (dir === toChild || (cur.side === 'center' && !vertical && (dir === 'left' || dir === 'right'))) {
-        const visible = node.collapsed ? [] : node.children
-        if (cur.side === 'center' && !vertical) {
-          const pick = visible.filter((c) => layout.items[c]?.side === dir)
-          if (pick.length) set({ selectedId: pick[Math.floor((pick.length - 1) / 2)]! })
-          return
+      const visible = node.collapsed ? [] : node.children.filter((c) => layout.items[c])
+      const toParent = cur.side === 'right' ? 'left' : cur.side === 'left' ? 'right' : cur.side === 'down' ? 'up' : cur.side === 'list' ? 'left' : null
+      if (dir === toParent && cur.parentId && go(cur.parentId)) return
+
+      // list layout: Up / Down walk through the visible topics in reading order
+      if (cur.side === 'list' || (cur.dir === 'list' && !cur.parentId)) {
+        if (dir === 'down' || dir === 'up') {
+          const i = layout.order.indexOf(cur.id)
+          if (go(layout.order[i + (dir === 'down' ? 1 : -1)])) return
         }
-        if (visible.length) set({ selectedId: visible[Math.floor((visible.length - 1) / 2)]! })
-        return
       }
-      // up/down (or left/right in org layout) among siblings of the same side
-      const forward = dir === 'down' || (vertical && dir === 'right')
-      const siblings = cur.parentId ? layout.order.filter((i) => layout.items[i]!.parentId === cur.parentId && layout.items[i]!.side === cur.side) : []
-      const sorted = [...siblings].sort((a, b) => (vertical ? layout.items[a]!.x - layout.items[b]!.x : layout.items[a]!.y - layout.items[b]!.y))
-      const at = sorted.indexOf(cur.id)
-      const next = sorted[at + (forward ? 1 : -1)]
-      if (next) set({ selectedId: next })
+
+      const middle = (ids: string[]) => ids[Math.floor((ids.length - 1) / 2)]
+      if (cur.dir === 'both' && (dir === 'left' || dir === 'right')) {
+        const side = visible.filter((c) => layout.items[c]!.side === dir)
+        if (go(middle(side))) return
+      } else {
+        const toChild = cur.dir === 'right' || cur.dir === 'list' ? 'right' : cur.dir === 'left' ? 'left' : cur.dir === 'down' ? 'down' : null
+        if (dir === toChild && go(cur.dir === 'list' ? visible[0] : middle(visible))) return
+      }
+
+      // siblings along the stacking axis
+      const horizontal = cur.side === 'down'
+      const axis = horizontal ? dir === 'left' || dir === 'right' : dir === 'up' || dir === 'down'
+      if (axis && cur.parentId) {
+        const sibs = map.nodes[cur.parentId]!.children.filter((c) => layout.items[c] && layout.items[c]!.side === cur.side)
+        const sorted = [...sibs].sort((a, b) => (horizontal ? layout.items[a]!.x - layout.items[b]!.x : layout.items[a]!.y - layout.items[b]!.y))
+        const forward = dir === 'down' || dir === 'right'
+        if (go(sorted[sorted.indexOf(cur.id) + (forward ? 1 : -1)])) return
+      }
+      go(nearestInDirection(layout, cur.id, dir))
     },
 
+    /* ----------------------- cross connections ------------------------ */
+    startConnect: (fromId) => {
+      const nid = target(fromId)
+      if (!nid || !get().map?.nodes[nid]) return
+      get().commitEdit()
+      // two topics selected: connect them straight away
+      const sel = get().selectedIds
+      if (!fromId && sel.length === 2) {
+        const [a, b] = sel as [string, string]
+        const id = get().addConnection(a, b)
+        if (id) set({ selectedConnectionId: id, selectedIds: [], selectedId: null })
+        return
+      }
+      set({ connectMode: { fromId: nid } })
+    },
+    cancelConnect: () => set({ connectMode: null }),
+    completeConnect: (toId) => {
+      const cm = get().connectMode
+      if (!cm) return
+      set({ connectMode: null })
+      if (cm.fromId === toId) return
+      const id = get().addConnection(cm.fromId, toId)
+      if (id) set({ selectedConnectionId: id, selectedIds: [], selectedId: null })
+      else useUiStore.getState().toast('These topics are already connected')
+    },
+    addConnection: (fromId, toId, style) => {
+      const d = doc()
+      if (!d) return null
+      const res = ops.addConnection(d, fromId, toId, style)
+      if (!res) return null
+      commit('Add connection', { connections: res.doc.connections })
+      return res.id
+    },
+    updateConnection: (id, patch, key) => {
+      const d = doc()
+      if (!d) return
+      commit('Edit connection', { connections: ops.updateConnection(d, id, patch).connections }, {}, { key: key ?? `conn:${id}` })
+    },
+    removeConnection: (id) => {
+      const d = doc()
+      if (!d) return
+      commit('Delete connection', { connections: ops.removeConnection(d, id).connections }, { selectedConnectionId: null })
+    },
+    addBoundary: (ids) => {
+      const d = doc()
+      const list = ids ?? targets()
+      if (!d || !list.length) return
+      const res = ops.addBoundary(d, list)
+      if (!res) {
+        useUiStore.getState().toast('This branch already has a boundary')
+        return
+      }
+      commit('Add boundary', { boundaries: res.doc.boundaries }, { selectedBoundaryId: res.id, selectedIds: [], selectedId: null })
+    },
+    updateBoundary: (id, patch, key) => {
+      const d = doc()
+      if (!d) return
+      commit('Edit boundary', { boundaries: ops.updateBoundary(d, id, patch).boundaries }, {}, { key: key ?? `bound:${id}` })
+    },
+    removeBoundary: (id) => {
+      const d = doc()
+      if (!d) return
+      commit('Delete boundary', { boundaries: ops.removeBoundary(d, id).boundaries }, { selectedBoundaryId: null })
+    },
+
+    /* ------------------------------ history ----------------------------- */
     undo: () => {
-      const { cursor } = get()
-      if (cursor > 0) applySnapshot(cursor - 1)
+      const { history } = get()
+      if (history.cursor > 0) applySnapshot(undoHistory(history).cursor)
     },
     redo: () => {
-      const { cursor, timeline } = get()
-      if (cursor < timeline.length - 1) applySnapshot(cursor + 1)
+      const { history } = get()
+      if (history.cursor < history.entries.length - 1) applySnapshot(redoHistory(history).cursor)
     },
     jumpTo: (index) => applySnapshot(index),
 
-    setViewMode: (mode) => set({ viewMode: mode, editing: null }),
+    /* ------------------------------- views ------------------------------ */
+    setViewMode: (mode) => set({ viewMode: mode, editing: null, connectMode: null }),
     setFocusMode: (on) => set({ focusMode: on }),
     openSearch: () => set({ searchOpen: true }),
     closeSearch: () => set({ searchOpen: false, searchQuery: '', searchIndex: 0 }),
@@ -478,18 +957,12 @@ export const useEditorStore = create<EditorState>((set, get) => {
     startPresentation: () => {
       const { map } = get()
       if (!map) return
-      set({ presenting: true, presentIndex: 0, selectedId: null, editing: null, searchOpen: false })
+      set({ presenting: true, presentIndex: 0, ...selection([], null), editing: null, searchOpen: false, connectMode: null })
       requestAnimationFrame(() => centerOnItem(map.rootId, true, 1))
     },
     stopPresentation: () => {
       set({ presenting: false })
       requestAnimationFrame(() => get().fit(true))
-    },
-    setExportOpen: (open) => set({ exportOpen: open }),
-    setShortcutsOpen: (open) => set({ shortcutsOpen: open }),
-    patchMeta: (patch) => {
-      const { map } = get()
-      if (map) set({ map: { ...map, ...patch, updatedAt: patch.favorite !== undefined ? map.updatedAt : Date.now() } })
     },
     stepPresentation: (delta) => {
       const { map, presentIndex } = get()
@@ -499,52 +972,46 @@ export const useEditorStore = create<EditorState>((set, get) => {
       set({ presentIndex: i })
       centerOnItem(order[i]!, true, 1.1)
     },
-  }
+    setExportOpen: (open) => set({ exportOpen: open }),
+    setShortcutsOpen: (open) => set({ shortcutsOpen: open }),
+    setNotesFor: (id) => set({ notesFor: id }),
+    setLinkFor: (id) => set({ linkFor: id }),
+    setVersionsOpen: (open) => set({ versionsOpen: open }),
 
-  function revealAndFocus(id: string) {
-    const { map } = get()
-    if (!map) return
-    const nodes = ops.revealNode(map.nodes, id)
-    if (nodes !== map.nodes) set({ map: { ...map, nodes } })
-    set({ selectedId: id })
-    requestAnimationFrame(() => centerOnItem(id, true))
-  }
+    saveVersion: async (label) => {
+      const { map } = get()
+      if (!map) return null
+      try {
+        const rev = await revisionRepository.create(map, 'manual', label?.trim() || `Version of ${new Date().toLocaleString()}`)
+        noteRevisionBase(map)
+        return rev
+      } catch {
+        useUiStore.getState().toast('Could not save the version (storage unavailable)')
+        return null
+      }
+    },
+    restoreRevision: async (rev) => {
+      const { map } = get()
+      if (!map) return
+      // safety net: keep what is there now before replacing it
+      await revisionRepository.create(map, 'auto', 'Before restoring a version').catch(() => undefined)
+      const s = rev.snapshot
+      commit('Restore version', { title: s.title, themeId: s.themeId, layout: s.layout, nodes: s.nodes, connections: s.connections, boundaries: s.boundaries }, { ...selection([], null), editing: null })
+      requestAnimationFrame(() => get().fit(true))
+    },
 
-  /** Pan only when the freshly created topic is outside the visible area. */
-  function centerIfOffscreen(id: string) {
-    const { map, camera, viewport } = get()
-    if (!map || !viewport.w) return
-    const it = layoutFor(map).items[id]
-    if (!it) return
-    const sx = camera.x + it.x * camera.k
-    const sy = camera.y + it.y * camera.k
-    const m = 80
-    if (sx < m || sy < m + 40 || sx + it.w * camera.k > viewport.w - m || sy + it.h * camera.k > viewport.h - m) centerOnItem(id, true)
+    patchMeta: (patch) => {
+      const { map } = get()
+      if (map) set({ map: { ...map, ...patch, updatedAt: patch.favorite !== undefined ? map.updatedAt : Date.now() } })
+    },
   }
 })
 
 /* ------------------------------------------------------------------ */
-/* Autosave (debounced) — everything is stored locally in IndexedDB.   */
+/* Autosave wiring                                                     */
 /* ------------------------------------------------------------------ */
 let loadSeq = 0
-let saveTimer: ReturnType<typeof setTimeout> | undefined
-let dirty: MindMap | null = null
-
-export async function flushSave(): Promise<void> {
-  clearTimeout(saveTimer)
-  const m = dirty
-  dirty = null
-  if (m) await mapRepository.put(m)
-}
 
 useEditorStore.subscribe((state, prev) => {
-  if (state.map && prev.map && state.map !== prev.map && state.map.id === prev.map.id) {
-    dirty = state.map
-    clearTimeout(saveTimer)
-    saveTimer = setTimeout(() => void flushSave(), 450)
-  }
+  if (state.map && prev.map && state.map !== prev.map && state.map.id === prev.map.id) markDirty(state.map)
 })
-
-if (typeof window !== 'undefined') {
-  window.addEventListener('pagehide', () => void flushSave())
-}

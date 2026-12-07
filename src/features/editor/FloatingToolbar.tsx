@@ -19,10 +19,11 @@ export function FloatingToolbar() {
   const selectedId = useEditorStore((s) => s.selectedId)
   const editing = useEditorStore((s) => s.editing)
   const camera = useEditorStore((s) => s.camera)
-  const viewport = useEditorStore((s) => s.viewport)
+  const viewport = useEditorStore((s) => s.canvas)
+  const drag = useEditorStore((s) => s.drag)
   const bp = useBreakpoint()
 
-  if (!map || !selectedId || editing || !viewport.w) return null
+  if (!map || !selectedId || editing || drag || !viewport.w) return null
   const item = layoutFor(map).items[selectedId]
   if (!item) return null
 
@@ -52,14 +53,14 @@ export function FloatingToolbar() {
       <ToolMenuButton label="Style" icon={<Paintbrush size={20} />} placement={place} tooltipSide={above ? 'top' : 'bottom'} popoverClassName="overflow-y-auto max-h-[min(560px,calc(100dvh-24px))]">
         {() => <StyleMenu />}
       </ToolMenuButton>
-      <ToolMenuButton label="Actions" icon={<Plus size={20} />} placement={place} tooltipSide={above ? 'top' : 'bottom'}>
+      <ToolMenuButton label="Actions" icon={<Plus size={20} />} placement={place} tooltipSide={above ? 'top' : 'bottom'} popoverClassName="min-w-[270px]">
         {(close) => <ActionsMenu onDone={close} />}
       </ToolMenuButton>
       <ToolMenuButton label="Icons & emojis" icon={<Smile size={20} />} placement={place} tooltipSide={above ? 'top' : 'bottom'}>
         {(close) => <IconsMenu onDone={close} />}
       </ToolMenuButton>
       <ToolMenuButton label="Layout" icon={<Network size={20} />} placement={place} tooltipSide={above ? 'top' : 'bottom'}>
-        {(close) => <LayoutMenu onDone={close} />}
+        {(close) => <LayoutMenu onDone={close} scope={selectedId === map.rootId ? 'map' : 'branch'} />}
       </ToolMenuButton>
       <div className="mm-toolbar__sep" aria-hidden="true" />
       <ToolMenuButton label="More options" icon={<MoreHorizontal size={20} />} placement={place} tooltipSide={above ? 'top' : 'bottom'}>
