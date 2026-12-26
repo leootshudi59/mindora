@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { FileCode2, FileImage, FileJson, FileText, Image as ImageIcon, Share2, FileType2, Workflow } from 'lucide-react'
 import { Button } from '@/components/Button'
 import { Dialog } from '@/components/Dialog'
+import { portableAssets } from '@/services/assets'
 import { useEditorStore } from '@/store/editorStore'
 import { useUiStore } from '@/store/uiStore'
 import { cn } from '@/utils/cn'
@@ -46,7 +47,7 @@ export function ExportDialog() {
       else if (format === 'mermaid') downloadText(toMermaid(map), `${name}.mermaid.md`, 'text/markdown')
       else if (format === 'txt') downloadText(toText(map), `${name}.txt`)
       else if (format === 'freemind') downloadText(toFreemind(map), `${name}.mm`, 'application/x-freemind')
-      else downloadText(toJson(map), `${name}.json`, 'application/json')
+      else downloadText(toJson(map, await portableAssets([map])), `${name}.json`, 'application/json')
       setOpen(false)
     } catch {
       toast('Export failed. Please try again.')

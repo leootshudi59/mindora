@@ -4,6 +4,8 @@ import type { MindMapNode } from '@/types'
 import { useEditorStore } from '@/store/editorStore'
 import type { AnimatedItem } from './engine/useAnimatedLayout'
 import { lucideIcons } from './icons'
+import { imageOf } from './model/media'
+import { TopicPicture } from '@/features/media/TopicPicture'
 
 interface Props {
   item: AnimatedItem
@@ -52,12 +54,13 @@ export const NodeView = memo(function NodeView({ item, node, selected, primary, 
 
   const person = item.details
   const side = person ? 'down' : item.side === 'center' ? 'right' : item.side
+  const image = item.image ? imageOf(node) : null
   const isLine = st.shape === 'line' && !st.fill
   const body: CSSProperties = {
     background: st.fill ?? 'transparent',
     color: st.color,
     borderRadius: st.radius,
-    padding: `0 ${st.padX}px`,
+    padding: image ? 0 : `0 ${st.padX}px`,
     fontSize: st.fontSize,
     fontWeight: st.fontWeight,
     fontStyle: st.italic ? 'italic' : 'normal',
@@ -112,6 +115,56 @@ export const NodeView = memo(function NodeView({ item, node, selected, primary, 
       </span>
     )
 
+  const content = (
+    <>
+      {node.icon && <NodeIcon icon={node.icon} />}
+      {person ? (
+        <span className="mm-node__person">
+          {text}
+          {person.length > 0 && <span className="mm-node__facts">{person.join('\n')}</span>}
+        </span>
+      ) : (
+        text
+      )}
+      {!editing && (node.link || node.notes) && (
+        <span className="mm-node__marks">
+          {node.link && (
+            <a
+              className="mm-node__mark"
+              href={node.link}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`Open link ${node.link}`}
+              title={node.link}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}
+            >
+              <Link2 size={14} strokeWidth={2.25} />
+            </a>
+          )}
+          {node.notes && (
+            <button
+              type="button"
+              className="mm-node__mark"
+              aria-label="Open notes"
+              title="Notes"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation()
+                store().select(item.id)
+                store().setNotesFor(item.id)
+              }}
+              onDoubleClick={(e) => e.stopPropagation()}
+            >
+              <StickyNote size={14} strokeWidth={2.25} />
+            </button>
+          )}
+        </span>
+      )}
+    </>
+  )
+
   return (
     <div
       className="mm-node"
@@ -149,51 +202,18 @@ export const NodeView = memo(function NodeView({ item, node, selected, primary, 
         store().startEdit(item.id)
       }}
     >
-      <div className="mm-node__body" style={body} data-person={person ? 'true' : undefined}>
-        {node.icon && <NodeIcon icon={node.icon} />}
-        {person ? (
-          <span className="mm-node__person">
-            {text}
-            {person.length > 0 && <span className="mm-node__facts">{person.join('\n')}</span>}
-          </span>
+      <div className="mm-node__body" style={body} data-person={person ? 'true' : undefined} data-image={image ? 'true' : undefined}>
+        {image ? (
+          <>
+            <TopicPicture nodeId={item.id} image={image} resizable={showAdd} />
+            {item.image!.rowH > 0 && (
+              <span className="mm-node__row" style={{ height: item.image!.rowH, padding: `0 ${st.padX}px` }}>
+                {content}
+              </span>
+            )}
+          </>
         ) : (
-          text
-        )}
-        {!editing && (node.link || node.notes) && (
-          <span className="mm-node__marks">
-            {node.link && (
-              <a
-                className="mm-node__mark"
-                href={node.link}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label={`Open link ${node.link}`}
-                title={node.link}
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => e.stopPropagation()}
-                onDoubleClick={(e) => e.stopPropagation()}
-              >
-                <Link2 size={14} strokeWidth={2.25} />
-              </a>
-            )}
-            {node.notes && (
-              <button
-                type="button"
-                className="mm-node__mark"
-                aria-label="Open notes"
-                title="Notes"
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  store().select(item.id)
-                  store().setNotesFor(item.id)
-                }}
-                onDoubleClick={(e) => e.stopPropagation()}
-              >
-                <StickyNote size={14} strokeWidth={2.25} />
-              </button>
-            )}
-          </span>
+          content
         )}
       </div>
 

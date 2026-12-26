@@ -78,7 +78,7 @@ export function DataDialog({ open, onClose }: Props) {
     setBusy(true)
     try {
       if (pending.kind === 'maps' && pending.items.length) {
-        await importMaps(pending.items.map((i) => i.map), null)
+        await importMaps(pending.items, null)
         toast(`Imported ${plural(pending.items.length, 'mind map')}`)
         onClose()
       } else if (pending.kind === 'backup') {
@@ -154,7 +154,7 @@ export function DataDialog({ open, onClose }: Props) {
               <Database size={20} className="shrink-0 text-ink-3" />
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-semibold">Back up everything</div>
-                <div className="text-xs text-ink-2">One file with all maps, folders and saved versions.</div>
+                <div className="text-xs text-ink-2">One file with all maps, images, folders and saved versions.</div>
               </div>
               <Button
                 variant="ghost"

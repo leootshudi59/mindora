@@ -1,10 +1,18 @@
 import { memo, useMemo } from 'react'
 import type { MindMap } from '@/types'
 import { CoupleKnot } from '@/features/editor/CoupleKnot'
-import { computeLayout } from '@/features/editor/engine/layout'
+import { computeLayout, contentBoxes } from '@/features/editor/engine/layout'
 import { computeEdges } from '@/features/editor/engine/paths'
 import { useFontsEpoch } from '@/hooks/useFontsEpoch'
 import { getTheme } from '@/features/editor/engine/themes'
+import { imageOf } from '@/features/editor/model/media'
+import { useImageUrl } from '@/features/media/images'
+
+function Picture({ assetId, x, y, w, h }: { assetId: string; x: number; y: number; w: number; h: number }) {
+  const url = useImageUrl(assetId, true)
+  // a neutral block until the picture is there
+  return url ? <image href={url} x={x} y={y} width={w} height={h} preserveAspectRatio="xMidYMid slice" /> : <rect x={x} y={y} width={w} height={h} rx={6} fill="#8686a7" opacity={0.3} />
+}
 
 interface Props {
   map: Pick<MindMap, 'nodes' | 'rootId' | 'layout' | 'themeId'>
@@ -44,11 +52,16 @@ export const MapPreview = memo(function MapPreview({ map, className }: Props) {
       {layout.order.map((id) => {
         const it = layout.items[id]!
         const s = it.style
+        const box = contentBoxes(it)
+        const image = imageOf(map.nodes[id])
+        const picture = box.image && image && <Picture assetId={image.assetId} {...box.image} />
+        const { row } = box
         if (it.details) {
           return (
             <g key={id}>
               <rect x={it.x} y={it.y} width={it.w} height={it.h} rx={Math.min(s.radius, it.h / 2)} fill={s.fill ?? 'transparent'} stroke={s.border ?? undefined} strokeWidth={s.border ? s.borderWidth : 0} />
-              <text x={it.x + it.w / 2} y={it.y + it.h / 2} textAnchor="middle" dominantBaseline="central" fontSize={s.fontSize} fontWeight={s.fontWeight} fill={s.color} fontFamily="var(--mm-font)">
+              {picture}
+              <text x={it.x + it.w / 2} y={row.y + row.h / 2} textAnchor="middle" dominantBaseline="central" fontSize={s.fontSize} fontWeight={s.fontWeight} fill={s.color} fontFamily="var(--mm-font)">
                 {it.lines[0]}
               </text>
             </g>
@@ -59,14 +72,16 @@ export const MapPreview = memo(function MapPreview({ map, className }: Props) {
             <g key={id}>
               {s.border && <rect x={it.x} y={it.y + it.h - 2} width={it.w} height={2} rx={1} fill={s.border} />}
               {s.fill && <rect x={it.x} y={it.y} width={it.w} height={it.h} rx={s.radius} fill={s.fill} stroke={s.border ?? undefined} strokeWidth={s.border ? 1.5 : 0} />}
-              <rect x={it.x + s.padX} y={it.y + it.h / 2 - 3.5} width={Math.max(8, it.w - s.padX * 2)} height={7} rx={3.5} fill={s.fill ? s.color : barColor} opacity={0.32} />
+              {picture}
+              {row.h > 0 && <rect x={row.x + s.padX} y={row.y + row.h / 2 - 3.5} width={Math.max(8, row.w - s.padX * 2)} height={7} rx={3.5} fill={s.fill ? s.color : barColor} opacity={0.32} />}
             </g>
           )
         }
         return (
           <g key={id}>
             <rect x={it.x} y={it.y} width={it.w} height={it.h} rx={Math.min(s.radius, it.h / 2)} fill={s.fill ?? 'transparent'} />
-            <text x={it.x + it.w / 2} y={it.y + it.h / 2} textAnchor="middle" dominantBaseline="central" fontSize={s.fontSize} fontWeight={s.fontWeight} fill={s.color} fontFamily="var(--mm-font)">
+            {picture}
+            <text x={it.x + it.w / 2} y={row.y + row.h / 2} textAnchor="middle" dominantBaseline="central" fontSize={s.fontSize} fontWeight={s.fontWeight} fill={s.color} fontFamily="var(--mm-font)">
               {it.lines[0]}
             </text>
           </g>

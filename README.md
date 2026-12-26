@@ -55,6 +55,10 @@ the *New mind map* dialog. **Saved on this device** (bottom of the sidebar) open
 - **Cross connections**: `Alt + C` (or *Actions → Connect*), then click another topic. They can be selected, reshaped
   (drag the handle), labelled, coloured, dashed, given arrows, reversed and deleted.
 - **Boundaries** around branches (*Actions → Add boundary*), **notes** (`Alt + N`), **hyperlinks** (`Ctrl/⌘ + K`), icons and emojis.
+- **Images**: the *Image* button of the floating toolbar, `Ctrl/⌘ + V` with a picture in the clipboard, or files dropped on a topic (on the
+  background, they become floating topics). An image sits above the text of its topic, or stands alone; drag its corner or pick
+  Small / Medium / Large to resize it, add a description, replace or remove it. In a family tree it is the photo of the person. One image per topic: another
+  one pasted or dropped on it becomes a child (in a family tree, it replaces the photo). Images never leave the device; large photos are reduced to 1600 px and lose their metadata (location included).
 - **Style** (floating toolbar): shape, fill, text colour, border colour and width, branch colour, connection colour /
   thickness / shape / dashes, font size, bold, italic, reset. Seven themes in the top-left *Themes* button.
 - **Family trees** (*New → Family tree*): one row per generation, couples side by side, children hanging from the marriage line
@@ -111,7 +115,7 @@ All formats are produced in the browser, for free, with no limit.
 | JSON | Complete, versioned map — re-importable |
 | FreeMind `.mm` | Text, folding, sides, colours, fonts, links, notes and cross-links |
 
-**Import**: Mindora JSON (also the step-1 format) and FreeMind `.mm`. **Backup**: one JSON with every map, folder and saved
+**Import**: Mindora JSON (also the step-1 format) and FreeMind `.mm`. **Backup**: one JSON with every map, image, folder and saved
 version; **restore** either *adds to* your library (colliding items become copies) or *replaces* it atomically.
 Every file is validated and repaired *before* anything is touched; invalid files are rejected with a clear reason
 (corrupt JSON, wrong format, data written by a newer version, unsafe links, circular structures…).
@@ -128,7 +132,7 @@ src/
       …              Canvas, MapView, NodeView, menus, toolbars, dialogs
     library/         cards, rows, folders, bulk bar, dialogs (move, new, your data)
     export/          exporters (graphic + text), importers, FreeMind, PDF writer
-    media/           reserved for V2 (images)
+    media/           images: reading, shrinking, showing, embedding in files
   store/             Zustand: editor, library, selection, ui, autosave
   services/          Dexie database, repositories, backup, templates, demo data
   components/ hooks/ utils/ styles/ pages/
@@ -142,7 +146,7 @@ no gradients, no glassmorphism. Step 2 added behaviour, not a new look — see t
 
 ### Data model (`src/types/mindmap.ts`)
 `MindMap` (with `schemaVersion`) holds `nodes` (`MindMapNode`: id, `parentId`, sibling `order`, text, `children`,
-`collapsed`, `side`, `layoutMode` auto | manual, `position`, branch `layout`, `style`, `branchColor`, icon, `notes`, `link`; in family trees `person`, `relation`, `coParentId`, `marriage`, `ended`),
+`collapsed`, `side`, `layoutMode` auto | manual, `position`, branch `layout`, `style`, `branchColor`, icon, `notes`, `link`; in family trees `person`, `relation`, `coParentId`, `marriage`, `ended`; `media` for its image),
 `connections` (`MindMapConnection`), `boundaries`, `viewport`, theme and layout. Also `MindMapFolder`, `MindMapRevision`,
 `MindMapTheme`, `NodeStyle`. The central topic is the root; floating topics are extra top-level topics.
 
@@ -152,11 +156,15 @@ someone who married in are attached above them with `relation: 'parent'`, and so
 optional, so older files are unchanged and the schema version stays 2.
 
 **Versioned and extensible**: `parseMap` migrates any older record step by step (`migrations` table) and repairs structural
-damage; data from a *newer* version is refused rather than corrupted. `ext` bags on maps and topics, and the reserved
-`media` / `assets` fields, let V2 add images without touching existing fields — nothing in V1 creates images.
+damage; data from a *newer* version is refused rather than corrupted. `ext` bags on maps and topics
+survive a round trip.
+
+**Images**: a topic only holds a reference and a displayed size (`media: [{ assetId, width, height, alt? }]`); the bytes are in the `assets` store.
+Ids are derived from the content, so copies of a topic, copies of a map and saved versions share one file. Deleting a map for good deletes the images nobody else uses;
+an image removed from a topic is kept for a day (undo), then freed. JSON exports and backups carry the images as data URLs (`assets`), checked on import.
 
 ### Persistence
-IndexedDB (`mindora` database, schema v2: `maps`, `folders`, `meta`, `revisions`). The open map is saved automatically
+IndexedDB (`mindora` database, schema v3: `maps`, `folders`, `meta`, `revisions`, `assets`). The open map is saved automatically
 (debounced), with a discreet status (*Saved on this device / Saving… / Unsaved changes*). If storage fails (quota, private
 mode) the latest version stays in memory, the status turns into **Not saved · Retry**, saves are retried with back-off and
 closing the tab warns you. Library actions that fail re-read the database so the list never lies. The last viewport,

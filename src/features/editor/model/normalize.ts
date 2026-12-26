@@ -16,6 +16,7 @@ import type {
   MindMapLayout,
 } from '@/types'
 import { SCHEMA_VERSION } from '@/types'
+import { sanitizeMedia } from './media'
 import { uid } from '@/utils/id'
 import { attachedParentOf, bloodParentOf, otherParentOf, repairFamily } from './family'
 
@@ -207,7 +208,8 @@ function sanitizeNode(id: string, v: Raw): MindMapNode {
   const marriage = sanitizeMarriage(v.marriage)
   if (marriage && n.relation === 'spouse') n.marriage = marriage
   if (isObj(v.ended) && n.relation === 'spouse') n.ended = typeof v.ended.date === 'string' && v.ended.date.trim() ? { date: v.ended.date } : {}
-  if (Array.isArray(v.media) && v.media.length) n.media = v.media.filter(isObj).map((m) => ({ ...(m as object) })) as MindMapNode['media']
+  const media = sanitizeMedia(v.media)
+  if (media) n.media = media
   if (isObj(v.ext)) n.ext = v.ext
   return n
 }
@@ -418,7 +420,6 @@ export function parseMap(input: unknown, opts: { freshId?: boolean } = {}): Pars
   }
   const viewport = sanitizeViewport(raw.viewport)
   if (viewport) map.viewport = viewport
-  if (isObj(raw.assets)) map.assets = raw.assets as MindMap['assets']
   if (isObj(raw.ext)) map.ext = raw.ext
   return { ok: true, value: map, warnings: [...new Set(warnings)] }
 }

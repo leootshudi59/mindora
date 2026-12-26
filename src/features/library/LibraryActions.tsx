@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import type { MindMap, MindMapFolder } from '@/types'
 import { BACKUP_FORMAT, type LibraryBackup } from '@/features/export/importers'
 import { SCHEMA_VERSION } from '@/types'
+import { portableAssets } from '@/services/assets'
 import { useLibraryStore, folderSubtreeIds } from '@/store/libraryStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
@@ -50,7 +51,7 @@ export interface LibraryActions {
   bulkTrash: (ids: string[]) => void
   bulkRestore: (ids: string[]) => void
   bulkDelete: (ids: string[]) => void
-  bulkExport: (ids: string[]) => void
+  bulkExport: (ids: string[]) => Promise<void>
   /** backup, restore, import */
   openData: () => void
 }
@@ -165,7 +166,7 @@ export function LibraryActionsProvider({ children }: { children: ReactNode }) {
             clear()
           },
         }),
-      bulkExport: (ids) => {
+      bulkExport: async (ids) => {
         const maps = mapsOf(ids)
         const used = new Set<string>()
         for (const m of maps) {
@@ -175,7 +176,7 @@ export function LibraryActionsProvider({ children }: { children: ReactNode }) {
             f = f.parentId ? lib().folders.find((x) => x.id === f!.parentId) : undefined
           }
         }
-        const backup: LibraryBackup = { app: 'mindora', format: BACKUP_FORMAT, version: SCHEMA_VERSION, exportedAt: new Date().toISOString(), maps, folders: lib().folders.filter((f) => used.has(f.id)), revisions: [] }
+        const backup: LibraryBackup = { app: 'mindora', format: BACKUP_FORMAT, version: SCHEMA_VERSION, exportedAt: new Date().toISOString(), maps, folders: lib().folders.filter((f) => used.has(f.id)), revisions: [], assets: await portableAssets(maps) }
         downloadText(JSON.stringify(backup, null, 2), `mindora-${maps.length}-maps.json`, 'application/json')
         toast(`Exported ${plural(maps.length, 'mind map')}`)
       },

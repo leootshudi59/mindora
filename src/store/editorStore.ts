@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type {
   Marriage,
+  NodeMedia,
   BranchLayout,
   ConnectionStyle,
   MindMap,
@@ -16,12 +17,14 @@ import type {
   UnionEnd,
   Viewport,
 } from '@/types'
-import { ensureSeeded, mapRepository, revisionRepository } from '@/services/mapRepository'
+import { describeStorageError, ensureSeeded, mapRepository, revisionRepository } from '@/services/mapRepository'
 import { layoutFor } from '@/features/editor/engine/layoutCache'
 import type { DropTarget } from '@/features/editor/engine/dnd'
 import type { LayoutResult } from '@/features/editor/engine/layout'
 import { bloodParentOf, childrenOf, hasOffspring, isFamily, otherParentOf, partnerOf, personLines, type Union } from '@/features/editor/model/family'
 import * as ops from '@/features/editor/model/operations'
+import { fitSide, IMAGE_MAX, IMAGE_MIN, IMAGE_SIZES, imageOf } from '@/features/editor/model/media'
+import { ImageError, storeImage, type StoredImage } from '@/features/media/images'
 import { extractClip, pasteClip, rememberClip, resolvePaste, type ClipPayload } from '@/features/editor/model/clipboard'
 import {
   createHistory,
@@ -168,6 +171,15 @@ interface EditorState {
   setBranchColor: (id: string | null, color: string | null) => void
   setIcon: (icon: NodeIcon | null, id?: string | null) => void
   setNotes: (id: string, notes: string) => void
+  /**
+   * Stores pictures and shows them: the first one in the topic `nodeId` (a new child when it already has an image, unless
+   * `replace`), the others in new children; or in new floating topics at `position`.
+   */
+  addImages: (files: Blob[], at: { nodeId?: string; replace?: boolean; position?: Point }) => Promise<void>
+  /** `session` groups a continuous change (dragging the handle) into one undo step */
+  resizeImage: (id: string, width: number, session: string) => void
+  setImageAlt: (id: string, alt: string, session: string) => void
+  removeImage: (id: string) => void
   setLink: (id: string, url: string) => boolean
   /** Family tree: adds a relative of a person and selects them. */
   addRelative: (relation: 'spouse' | 'child' | 'parent', id?: string | null) => void
@@ -239,7 +251,7 @@ export function searchMatches(map: MindMap | null, query: string): string[] {
   if (!map || !q) return []
   return dfsOrder(map.nodes, map.rootId).filter((id) => {
     const n = map.nodes[id]!
-    return n.text.toLowerCase().includes(q) || (n.notes?.toLowerCase().includes(q) ?? false) || personLines(n.person, n).some((l) => l.toLowerCase().includes(q))
+    return n.text.toLowerCase().includes(q) || (n.notes?.toLowerCase().includes(q) ?? false) || (imageOf(n)?.alt?.toLowerCase().includes(q) ?? false) || personLines(n.person, n).some((l) => l.toLowerCase().includes(q))
   })
 }
 
@@ -587,7 +599,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
         setHistory(replaceCurrent(history, snapOf(next)), { map: next })
         return
       }
-      if (text !== node.text && text) commit('Edit topic', { nodes: ops.patchNode(map.nodes, editing.id, { text }) }, {}, { key: `text:${editing.id}` })
+      // a topic can be just an image
+      if (text !== node.text && (text || node.media)) commit('Edit topic', { nodes: ops.patchNode(map.nodes, editing.id, { text }) }, {}, { key: `text:${editing.id}` })
     },
     cancelEdit: () => {
       const { editing } = get()
@@ -826,6 +839,86 @@ export const useEditorStore = create<EditorState>((set, get) => {
       if (!map?.nodes[id]) return
       if ((map.nodes[id]!.notes ?? '') === notes.trim() && notes.trim()) return
       commit(notes.trim() ? 'Edit note' : 'Remove note', { nodes: ops.setNotes(map.nodes, id, notes) }, {}, { key: `notes:${id}` })
+    },
+    addImages: async (files, at) => {
+      const mapId = get().map?.id
+      const toast = useUiStore.getState().toast
+      const family = isFamily(get().map)
+      if (!mapId) return
+      if (family && !at.nodeId) {
+        toast('Select the person this photo is for')
+        return
+      }
+      const stored: StoredImage[] = []
+      for (const f of family || at.replace ? files.slice(0, 1) : files) {
+        try {
+          stored.push(await storeImage(f))
+        } catch (e) {
+          toast(e instanceof ImageError ? e.message : describeStorageError(e), { duration: 6000 })
+        }
+      }
+      if (!stored.length || get().map?.id !== mapId) return
+      get().commitEdit()
+      const d = doc()!
+      const media = ({ assetId, width, height }: StoredImage, side: number): NodeMedia => ({ assetId, ...fitSide(width, height, side) })
+      // small pictures are not blown up
+      const usual = (s: StoredImage) => Math.min(IMAGE_SIZES[family ? 0 : 1].side, Math.max(s.width, s.height, IMAGE_MIN))
+      let nodes = d.nodes
+      let label = 'Add image'
+      const shown: string[] = []
+      if (at.nodeId) {
+        const node = nodes[at.nodeId]
+        if (!node) return // deleted in the meantime
+        const old = imageOf(node)
+        if (!old || at.replace || family) {
+          const first = stored.shift()!
+          nodes = ops.patchNode(nodes, node.id, { media: [media(first, old ? Math.max(old.width, old.height) : usual(first))] })
+          if (old) label = 'Replace image'
+          shown.push(node.id)
+        }
+        for (const s of stored) {
+          const res = ops.addChild(nodes, node.id)
+          nodes = ops.patchNode(res.nodes, res.id, { media: [media(s, usual(s))] })
+          shown.push(res.id)
+        }
+      } else {
+        const { canvas } = get()
+        const p = at.position ?? get().screenToWorld(canvas.w / 2, canvas.h / 2)
+        stored.forEach((s, i) => {
+          const m = media(s, usual(s))
+          const res = ops.addFloating({ ...d, nodes }, { x: p.x - m.width! / 2 + i * 32, y: p.y - m.height! / 2 + i * 32 })
+          nodes = ops.patchNode(res.nodes, res.id, { media: [m] })
+          shown.push(res.id)
+        })
+      }
+      commit(label, { nodes }, selection(shown))
+      requestAnimationFrame(() => centerIfOffscreen(shown.at(-1)!))
+    },
+    resizeImage: (id, width, session) => {
+      const { map } = get()
+      const im = imageOf(map?.nodes[id])
+      if (!map || !im) return
+      const longest = Math.max(im.width, im.height)
+      const side = Math.min(IMAGE_MAX, Math.max(IMAGE_MIN, (width / im.width) * longest))
+      const size = fitSide(im.width, im.height, side)
+      if (size.width === im.width && size.height === im.height) return
+      commit('Resize image', { nodes: ops.patchNode(map.nodes, id, { media: [{ ...map.nodes[id]!.media![0]!, ...size }] }) }, {}, { key: `image:${id}:${session}` })
+    },
+    setImageAlt: (id, alt, session) => {
+      const { map } = get()
+      const m = map?.nodes[id]?.media?.[0]
+      if (!map || !m) return
+      const { alt: _old, ...rest } = m
+      commit('Describe image', { nodes: ops.patchNode(map.nodes, id, { media: [alt ? { ...rest, alt } : rest] }) }, {}, { key: `alt:${id}:${session}` })
+    },
+    removeImage: (id) => {
+      const { map } = get()
+      const node = map?.nodes[id]
+      if (!map || !node?.media) return
+      const { media: _gone, ...rest } = node
+      commit('Remove image', { nodes: { ...map.nodes, [id]: rest } })
+      // nothing left in the topic: offer to write in it
+      if (!node.text.trim() && !isFamily(map)) get().startEdit(id)
     },
     setLink: (id, url) => {
       const { map } = get()

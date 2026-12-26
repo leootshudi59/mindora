@@ -30,6 +30,7 @@ const groups: Array<{ title: string; items: Array<[string, string[]]> }> = [
       ['Select with a rectangle', ['⇧', 'Drag']],
       ['Select all', [MOD, 'A']],
       ['Copy / cut / paste', [MOD, 'C · X · V']],
+      ['Paste an image into a topic', [MOD, 'V']],
       ['Duplicate', [MOD, 'D']],
     ],
   },

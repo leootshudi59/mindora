@@ -1,20 +1,24 @@
+import { portableAssets, readPortable } from './assets'
 import { db } from './db'
 import { BACKUP_FORMAT, type LibraryBackup } from '@/features/export/importers'
 import { SCHEMA_VERSION, type MindMap, type MindMapFolder, type MindMapRevision } from '@/types'
+import { remapAssets } from '@/features/editor/model/media'
 import { readStoredMap } from '@/features/editor/model/normalize'
 import { uid } from '@/utils/id'
 
-/** Complete library backup: every map, folder and saved version, as one JSON document. */
+/** Complete library backup: every map, folder, saved version and image, as one JSON document. */
 export async function buildBackup(opts: { includeRevisions?: boolean } = {}): Promise<LibraryBackup> {
   const [maps, folders, revisions] = await Promise.all([db.maps.toArray(), db.folders.toArray(), opts.includeRevisions === false ? Promise.resolve([]) : db.revisions.toArray()])
+  const current = maps.map((m) => readStoredMap(m)).filter((m): m is MindMap => !!m)
   return {
     app: 'mindora',
     format: BACKUP_FORMAT,
     version: SCHEMA_VERSION,
     exportedAt: new Date().toISOString(),
-    maps: maps.map((m) => readStoredMap(m)).filter((m): m is MindMap => !!m),
+    maps: current,
     folders,
     revisions,
+    assets: await portableAssets([...current, ...revisions.map((r) => r.snapshot)]),
   }
 }
 
@@ -30,14 +34,16 @@ export interface RestoreResult {
  * - `replace`: the library is replaced by the backup, atomically — if anything fails, nothing changes.
  */
 export async function applyBackup(b: LibraryBackup, mode: 'merge' | 'replace'): Promise<RestoreResult> {
-  return db.transaction('rw', db.maps, db.folders, db.revisions, db.meta, async () => {
-    let maps = b.maps
+  const images = await readPortable(b.assets) // hashing can't happen inside a transaction
+  return db.transaction('rw', [db.maps, db.folders, db.revisions, db.assets, db.meta], async () => {
+    let maps = b.maps.map((m) => ({ ...m, nodes: remapAssets(m.nodes, images.ids) }))
     let folders: MindMapFolder[] = b.folders
-    let revisions: MindMapRevision[] = b.revisions
+    let revisions: MindMapRevision[] = b.revisions.map((r) => ({ ...r, snapshot: { ...r.snapshot, nodes: remapAssets(r.snapshot.nodes, images.ids) } }))
     if (mode === 'replace') {
       await db.maps.clear()
       await db.folders.clear()
       await db.revisions.clear()
+      await db.assets.clear()
     } else {
       const [mapIds, folderIds] = await Promise.all([db.maps.toCollection().primaryKeys(), db.folders.toCollection().primaryKeys()])
       const takenMaps = new Set<string>(mapIds)
@@ -53,6 +59,7 @@ export async function applyBackup(b: LibraryBackup, mode: 'merge' | 'replace'): 
       })
       revisions = revisions.filter((r) => mapMap.has(r.mapId)).map((r) => ({ ...r, id: uid('r'), mapId: mapMap.get(r.mapId)! }))
     }
+    await db.assets.bulkPut(images.rows)
     await db.folders.bulkPut(folders)
     await db.maps.bulkPut(maps)
     await db.revisions.bulkPut(revisions)

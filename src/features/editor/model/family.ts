@@ -1,5 +1,6 @@
 import type { MindMap, MindMapNode, PersonDetails } from '@/types'
 import type { NodeMap } from '@/utils/tree'
+import { imageLabel } from './media'
 
 /**
  * Family trees: who is whose spouse, whose child, and how a person is described.
@@ -127,7 +128,7 @@ export function personLabel(n: MindMapNode, nodes: NodeMap = {}): string {
   const note = parentsNote(nodes, n.id)
   const facts = [...(n.person?.isMe ? ['me'] : []), ...personLines(n.person, n), ...(note ? [note] : [])]
   const sex = sexSymbol(n.person)
-  return `${isSpouse(n) ? `${coupleSign(n).sign} ` : n.relation === 'parent' ? '↑ ' : ''}${n.text}${sex ? ` ${sex}` : ''}${facts.length ? ` (${facts.join(' · ')})` : ''}`
+  return `${isSpouse(n) ? `${coupleSign(n).sign} ` : n.relation === 'parent' ? '↑ ' : ''}${n.text || imageLabel(n)}${sex ? ` ${sex}` : ''}${facts.length ? ` (${facts.join(' · ')})` : ''}`
 }
 
 /** What is wrong with the years, in plain words. The data is kept: this is a hint, not a refusal. */

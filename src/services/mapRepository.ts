@@ -1,3 +1,4 @@
+import { deleteMapsAndAssets } from './assets'
 import { db } from './db'
 import { demoFolders, demoMaps } from './demoData'
 import { readStoredMap } from '@/features/editor/model/normalize'
@@ -39,10 +40,7 @@ export const mapRepository = {
     await db.maps.update(id, { viewport })
   },
   async remove(ids: string[]): Promise<void> {
-    await db.transaction('rw', db.maps, db.revisions, async () => {
-      await db.maps.bulkDelete(ids)
-      await db.revisions.where('mapId').anyOf(ids).delete()
-    })
+    await deleteMapsAndAssets(ids)
   },
 }
 

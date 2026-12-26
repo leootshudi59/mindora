@@ -2,6 +2,7 @@ import type { MindMapConnection, MindMapNode, Point } from '@/types'
 import { uid } from '@/utils/id'
 import { dfsOrder, floatingIds, topLevelIds, type Doc, type NodeMap } from '@/utils/tree'
 import { onlySpouse, partnerOf } from './family'
+import { imageLabel } from './media'
 import { setChildren, setMe, renumberFloatingTopics } from './operations'
 
 /**
@@ -73,7 +74,7 @@ function structuredCloneSafe<T>(v: T): T {
 export function clipToText(payload: ClipPayload): string {
   const lines: string[] = []
   const walk = (n: ClipNode, depth: number) => {
-    lines.push(`${'  '.repeat(depth)}- ${n.data.text.replace(/\n+/g, ' ')}`)
+    lines.push(`${'  '.repeat(depth)}- ${(n.data.text || imageLabel(n.data)).replace(/\n+/g, ' ')}`)
     n.children.forEach((c) => walk(c, depth + 1))
   }
   payload.roots.forEach((r) => walk(r, 0))

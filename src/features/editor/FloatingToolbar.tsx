@@ -1,9 +1,10 @@
-import { MoreHorizontal, Network, Paintbrush, Plus, Smile } from 'lucide-react'
+import { Image as ImageIcon, MoreHorizontal, Network, Paintbrush, Plus, Smile } from 'lucide-react'
 import { useEditorStore } from '@/store/editorStore'
 import { useBreakpoint } from '@/hooks/useMediaQuery'
 import { ToolMenuButton } from './controls/ToolMenuButton'
 import { ActionsMenu } from './menus/ActionsMenu'
 import { IconsMenu } from './menus/IconsMenu'
+import { ImageMenu } from './menus/ImageMenu'
 import { LayoutMenu } from './menus/LayoutMenu'
 import { MoreMenu } from './menus/MoreMenu'
 import { StyleMenu } from './menus/StyleMenu'
@@ -47,7 +48,7 @@ export function FloatingToolbar() {
   }
   top = Math.min(Math.max(top, topLimit), bottomLimit - TOOLBAR_H)
   const family = isFamily(map) // one layout only: no Layout button
-  const width = toolbarWidth(family ? 4 : 5)
+  const width = toolbarWidth(family ? 5 : 6)
   const left = Math.min(Math.max(sx + sw / 2 - width / 2, 8), viewport.w - width - 8)
   const place = above ? 'top' : 'bottom'
 
@@ -61,6 +62,9 @@ export function FloatingToolbar() {
       </ToolMenuButton>
       <ToolMenuButton label="Icons & emojis" icon={<Smile size={20} />} placement={place} tooltipSide={above ? 'top' : 'bottom'}>
         {(close) => <IconsMenu onDone={close} />}
+      </ToolMenuButton>
+      <ToolMenuButton label={family ? 'Photo' : 'Image'} icon={<ImageIcon size={20} />} placement={place} tooltipSide={above ? 'top' : 'bottom'}>
+        {(close) => <ImageMenu onDone={close} />}
       </ToolMenuButton>
       {!family && (
         <ToolMenuButton label="Layout" icon={<Network size={20} />} placement={place} tooltipSide={above ? 'top' : 'bottom'}>

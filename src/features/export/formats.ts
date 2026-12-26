@@ -1,6 +1,7 @@
 import type { MindMap, MindMapNode } from '@/types'
 import { SCHEMA_VERSION } from '@/types'
 import { personLabel } from '@/features/editor/model/family'
+import type { PortableAssets } from '@/features/media/portable'
 import { floatingIds } from '@/utils/tree'
 
 /**
@@ -10,8 +11,9 @@ import { floatingIds } from '@/utils/tree'
 
 export const JSON_FORMAT = 'mindora-map'
 
-export function toJson(map: MindMap): string {
-  return JSON.stringify({ app: 'mindora', format: JSON_FORMAT, version: SCHEMA_VERSION, exportedAt: new Date().toISOString(), map }, null, 2)
+/** `assets`: the images of the topics, so that the file is complete on its own. */
+export function toJson(map: MindMap, assets: PortableAssets = {}): string {
+  return JSON.stringify({ app: 'mindora', format: JSON_FORMAT, version: SCHEMA_VERSION, exportedAt: new Date().toISOString(), map, ...(Object.keys(assets).length ? { assets } : {}) }, null, 2)
 }
 
 /** Depth-first walk over the central tree, then over each floating topic. Callbacks get depth relative to their own tree. */

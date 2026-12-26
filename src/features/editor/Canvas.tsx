@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useEditorStore, ZOOM_MAX, ZOOM_MIN } from '@/store/editorStore'
+import { useUiStore } from '@/store/uiStore'
 import { topLevelIds } from '@/utils/tree'
 import { computeDrop } from './engine/dnd'
 import { lineageOf } from './model/family'
 import { layoutFor } from './engine/layoutCache'
+import { imageFiles } from '@/features/media/images'
 
 interface Props {
   background: string
@@ -129,6 +131,56 @@ export function Canvas({ background, children }: Props) {
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
+  }, [])
+
+  // image files dropped on a topic, or on the background. Listening on the window keeps the browser from
+  // leaving the app to open a file that misses the canvas.
+  useEffect(() => {
+    let over: Element | null = null
+    const mark = (el: Element | null) => {
+      if (el === over) return
+      over?.removeAttribute('data-file-drop')
+      el?.setAttribute('data-file-drop', 'true')
+      over = el
+    }
+    const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files')
+    const inside = (e: DragEvent) => {
+      const s = useEditorStore.getState()
+      return e.target instanceof Element && !!ref.current?.contains(e.target) && !!s.map && !s.presenting
+    }
+    const onOver = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      e.preventDefault()
+      const ok = inside(e)
+      e.dataTransfer!.dropEffect = ok ? 'copy' : 'none'
+      mark(ok ? (e.target as Element).closest('.mm-node') : null)
+    }
+    const onLeave = (e: DragEvent) => {
+      if (!e.relatedTarget) mark(null) // left the window
+    }
+    const onDrop = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      e.preventDefault()
+      mark(null)
+      if (!inside(e)) return
+      const files = imageFiles(e.dataTransfer)
+      if (!files.length) {
+        useUiStore.getState().toast('Only images can be dropped on the map')
+        return
+      }
+      const nodeId = (e.target as Element).closest<HTMLElement>('.mm-node')?.dataset.nodeId
+      const rect = ref.current!.getBoundingClientRect()
+      const s = useEditorStore.getState()
+      void s.addImages(files, nodeId ? { nodeId } : { position: s.screenToWorld(e.clientX - rect.left, e.clientY - rect.top) })
+    }
+    window.addEventListener('dragover', onOver)
+    window.addEventListener('dragleave', onLeave)
+    window.addEventListener('drop', onDrop)
+    return () => {
+      window.removeEventListener('dragover', onOver)
+      window.removeEventListener('dragleave', onLeave)
+      window.removeEventListener('drop', onDrop)
+    }
   }, [])
 
   const g = useRef<Gesture>(fresh())

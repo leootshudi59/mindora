@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { imageFiles } from '@/features/media/images'
 import { useEditorStore } from '@/store/editorStore'
 
 /**
@@ -209,7 +210,15 @@ export function useEditorHotkeys() {
     const onPaste = (e: ClipboardEvent) => {
       if (!clipboardActive(e)) return
       const text = e.clipboardData?.getData('text/plain') ?? ''
-      if (useEditorStore.getState().paste(text)) e.preventDefault()
+      const s = useEditorStore.getState()
+      const images = imageFiles(e.clipboardData)
+      // spreadsheets and word processors add a picture of the text they copy: the text wins, unless it is just the file name
+      if (images.length && (!text.trim() || images.some((f) => f.name === text.trim()))) {
+        e.preventDefault()
+        void s.addImages(images, { nodeId: s.selectedId ?? undefined })
+        return
+      }
+      if (s.paste(text)) e.preventDefault()
     }
 
     window.addEventListener('keydown', onKey)

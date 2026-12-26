@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie'
-import type { MindMap, MindMapFolder, MindMapRevision } from '@/types'
+import type { MindMap, MindMapAsset, MindMapFolder, MindMapRevision } from '@/types'
 import { readStoredMap } from '@/features/editor/model/normalize'
 
 interface MetaRow {
@@ -13,6 +13,7 @@ interface MetaRow {
  * Versions of the *database schema* (object stores / indexes):
  *  1 — maps, folders, meta                         (step 1)
  *  2 — + revisions; maps are migrated to data-format 2 (connections, boundaries, order, layout mode)
+ *  3 — + assets (the images of the topics)
  *
  * The *data format* of a map is versioned separately (`MindMap.schemaVersion`) and migrated by
  * `features/editor/model/normalize.ts`, both here (when the database is upgraded) and whenever a record
@@ -23,6 +24,7 @@ class MindoraDB extends Dexie {
   folders!: EntityTable<MindMapFolder, 'id'>
   meta!: EntityTable<MetaRow, 'key'>
   revisions!: EntityTable<MindMapRevision, 'id'>
+  assets!: EntityTable<MindMapAsset, 'id'>
 
   constructor(name = 'mindora') {
     super(name)
@@ -48,6 +50,7 @@ class MindoraDB extends Dexie {
         }
         if (migrated.length) await maps.bulkPut(migrated)
       })
+    this.version(3).stores({ assets: 'id' })
   }
 }
 

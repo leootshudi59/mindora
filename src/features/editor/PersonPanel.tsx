@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { Baby, Heart, UserPlus, X } from 'lucide-react'
+import { Baby, Heart, ImagePlus, UserPlus, X } from 'lucide-react'
 import { Button } from '@/components/Button'
 import { IconButton } from '@/components/IconButton'
 import { SelectField, TextField } from '@/components/TextField'
@@ -9,7 +9,9 @@ import type { MindMap, PersonDetails } from '@/types'
 import { cn } from '@/utils/cn'
 import { layoutFor } from './engine/layoutCache'
 import { bloodParentOf, isFamily, isSpouse, otherParentOf, partnerOf, personIssue, spousesOf, unionsAround, UNNAMED } from './model/family'
+import { imageOf } from './model/media'
 import { canAddParent } from './model/operations'
+import { pickImages, useImageUrl } from '@/features/media/images'
 
 const nameOf = (map: MindMap, id: string) => map.nodes[id]?.text.trim() || UNNAMED
 
@@ -30,6 +32,29 @@ function Check({ label, describe, checked, onChange }: { label: string; /** full
       <input type="checkbox" className="size-4 shrink-0 accent-[var(--mm-brand)]" aria-label={describe} checked={checked} onChange={(e) => onChange(e.target.checked)} />
       <span className="min-w-0 truncate">{label}</span>
     </label>
+  )
+}
+
+function Photo({ id, assetId }: { id: string; assetId: string | null }) {
+  const url = useImageUrl(assetId ?? '')
+  const addImages = useEditorStore((s) => s.addImages)
+  const removeImage = useEditorStore((s) => s.removeImage)
+  const choose = async () => {
+    const files = await pickImages()
+    if (files.length) await addImages(files, { nodeId: id, replace: true })
+  }
+  return (
+    <div className="mb-3 -ml-2 flex items-center gap-1">
+      {assetId && url && <img src={url} alt="" className="mr-1 ml-2 size-10 rounded-sm object-cover" />}
+      <Button type="button" variant="ghost" size="sm" icon={<ImagePlus size={16} />} onClick={() => void choose()}>
+        {assetId ? 'Change photo…' : 'Add photo…'}
+      </Button>
+      {assetId && (
+        <Button type="button" variant="ghost" size="sm" aria-label="Remove photo" onClick={() => removeImage(id)}>
+          Remove
+        </Button>
+      )}
+    </div>
   )
 }
 
@@ -86,6 +111,7 @@ function Fields({ map, id }: { map: MindMap; id: string }) {
   return (
     <>
       <TextField ref={nameRef} label="Name" value={draft ?? node.text} placeholder={UNNAMED} autoComplete="off" spellCheck={false} onFocus={startVisit} onChange={(e) => updatePerson(id, { name: e.target.value }, `name:${visit.current}`)} />
+      <Photo id={id} assetId={imageOf(node)?.assetId ?? null} />
       <Check label="This is me" checked={!!p.isMe} onChange={(on) => setMe(on ? id : null)} />
       <div className="mb-3">
         <SelectField label="Sex" value={p.sex ?? ''} onChange={(e) => updatePerson(id, { sex: (e.target.value || undefined) as PersonDetails['sex'] }, `sex:${Date.now()}`)}>

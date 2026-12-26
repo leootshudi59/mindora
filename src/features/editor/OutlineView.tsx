@@ -5,6 +5,13 @@ import { cn } from '@/utils/cn'
 import { layoutFor } from './engine/layoutCache'
 import { coupleSign, hasOffspring, isSpouse, parentsNote, personLines, sexSymbol } from './model/family'
 import { useFontsEpoch } from '@/hooks/useFontsEpoch'
+import { imageOf } from './model/media'
+import { useImageUrl } from '@/features/media/images'
+
+function Thumb({ assetId, alt }: { assetId: string; alt?: string }) {
+  const url = useImageUrl(assetId, true)
+  return url ? <img src={url} alt={alt ?? ''} title={alt} className="ml-1 size-7 shrink-0 rounded-sm object-cover" /> : null
+}
 
 function Row({ id, depth, color }: { id: string; depth: number; color: string }) {
   const node = useEditorStore((s) => s.map?.nodes[id])
@@ -22,6 +29,7 @@ function Row({ id, depth, color }: { id: string; depth: number; color: string })
 
   if (!node) return null
   const spouse = isSpouse(node)
+  const image = imageOf(node)
   const isRoot = depth === 0 && !spouse
   const facts = [node.person?.isMe && 'me', sexSymbol(node.person), ...personLines(node.person, node), parents].filter(Boolean).join(' · ')
   const focusSibling = (dir: 1 | -1) => {
@@ -52,13 +60,14 @@ function Row({ id, depth, color }: { id: string; depth: number; color: string })
       ) : (
         <span className="size-2.5 shrink-0 rounded-full" style={{ background: color }} aria-hidden="true" />
       )}
+      {image && <Thumb assetId={image.assetId} alt={image.alt} />}
       <input
         ref={ref}
         data-outline-id={id}
         value={isEditing ? draft : node.text}
         aria-label={`Topic level ${depth + 1}`}
         spellCheck={false}
-        placeholder="Topic"
+        placeholder={image?.alt ?? (image ? 'Image' : 'Topic')}
         className={cn('h-10 min-w-0 flex-1 bg-transparent px-2 outline-none placeholder:text-ink-4', isRoot ? 'text-2xl font-bold' : depth === 1 ? 'text-base font-semibold' : 'text-base font-medium')}
         onFocus={() => {
           if (!isEditing) st().startEdit(id)
@@ -89,7 +98,7 @@ function Row({ id, depth, color }: { id: string; depth: number; color: string })
           } else if (e.key === 'ArrowUp') {
             e.preventDefault()
             focusSibling(-1)
-          } else if (e.key === 'Backspace' && !isRoot && !hasKids && (isEditing ? draft : node.text) === '') {
+          } else if (e.key === 'Backspace' && !isRoot && !hasKids && !image && (isEditing ? draft : node.text) === '') {
             e.preventDefault()
             const prev = ref.current && (Array.from(document.querySelectorAll<HTMLInputElement>('[data-outline-id]'))[Array.from(document.querySelectorAll('[data-outline-id]')).indexOf(ref.current) - 1] ?? null)
             st().cancelEdit()

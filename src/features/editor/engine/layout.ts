@@ -3,7 +3,8 @@ import { nodeMetrics } from '@/styles/tokens'
 import { readableOn } from '@/utils/color'
 import { floatingIds } from '@/utils/tree'
 import { computeFamilyLayout } from './familyLayout'
-import { measureEpoch, measureNode, type NodeKind } from './measure'
+import { imageOf } from '../model/media'
+import { IMAGE_GAP, measureEpoch, measureNode, type NodeKind } from './measure'
 import { getTheme, type Theme } from './themes'
 
 /* ------------------------------------------------------------------ */
@@ -64,6 +65,8 @@ export interface LayoutItem {
   floating: boolean
   /** Id of the top of the tree (central topic or floating topic) the item belongs to. */
   treeRoot: string
+  /** Image of the topic, above a row (icon, text, indicators) of the given size — see `contentBoxes`. */
+  image?: { w: number; h: number; rowW: number; rowH: number }
   /** Family tree only: the facts written under the name (possibly none). Its presence marks a person. */
   details?: string[]
   /** Family tree only, on a spouse who is not next to its partner: the line goes over whoever is in between. */
@@ -93,6 +96,23 @@ export interface LayoutResult {
   layout: MindMapLayout
 }
 
+interface Box {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+/** Where the image and the row with the text go inside a topic (without an image, the row is the whole topic). */
+export function contentBoxes(it: LayoutItem): { image: Box | null; row: Box } {
+  const im = it.image
+  if (!im) return { image: null, row: it }
+  const top = it.y + (it.h - im.h - (im.rowH ? IMAGE_GAP + im.rowH : 0)) / 2
+  const cx = it.x + it.w / 2
+  const w = im.rowW + it.style.padX * 2
+  return { image: { x: cx - im.w / 2, y: top, w: im.w, h: im.h }, row: { x: cx - w / 2, y: top + im.h + (im.rowH ? IMAGE_GAP : 0), w, h: im.rowH } }
+}
+
 export interface LayoutInput {
   nodes: Record<string, MindMapNode>
   rootId: string
@@ -110,6 +130,9 @@ const kindOfDepth = (d: number): NodeKind => (d === 0 ? 'root' : d === 1 ? 'main
 
 /** Width reserved on the right of a topic for its note / link indicators. */
 export const INDICATOR_W = 18
+
+/** Very round shapes would cut the corners of an image. */
+export const IMAGE_RADIUS = 20
 
 const dirOfLayout = (l: BranchLayout): Dir => (l === 'right' ? 'right' : l === 'left' ? 'left' : l === 'org' ? 'down' : 'list')
 
@@ -171,15 +194,18 @@ interface Resolved {
   w: number
   h: number
   lines: string[]
+  image?: LayoutItem['image']
 }
 /** Style + text measurement only depend on the node object and a few context values. */
 const resolvedCache = new WeakMap<MindMapNode, Resolved>()
 
-function resolveNode(node: MindMapNode, depth: number, branchColor: string, theme: Theme, inDir: Dir, text: string, epoch: number): Resolved {
+function resolveNode(node: MindMapNode, depth: number, branchColor: string, theme: Theme, inDir: Dir, text: string, epoch: number, live: boolean): Resolved {
   const key = `${depth}|${branchColor}|${theme.id}|${inDir === 'down' ? 'd' : inDir === 'list' ? 'l' : 'h'}|${epoch}`
   const hit = resolvedCache.get(node)
-  if (hit && hit.key === key && text === node.text) return hit
+  if (hit && hit.key === key && !live) return hit
   const style = resolveStyle(node, depth, branchColor, theme, inDir)
+  const image = imageOf(node)
+  if (image) style.radius = Math.min(style.radius, IMAGE_RADIUS)
   const mt = measureNode({
     text,
     kind: style.kind,
@@ -190,9 +216,11 @@ function resolveNode(node: MindMapNode, depth: number, branchColor: string, them
     padY: style.padY,
     hasIcon: !!node.icon,
     extraRight: (node.link ? INDICATOR_W : 0) + (node.notes ? INDICATOR_W : 0),
+    image,
+    live,
   })
-  const r: Resolved = { key, style, w: mt.w, h: mt.h, lines: mt.lines }
-  if (text === node.text) resolvedCache.set(node, r)
+  const r: Resolved = { key, style, w: mt.w, h: mt.h, lines: mt.lines, ...(image ? { image: { w: image.width, h: image.height, rowW: mt.rowW, rowH: mt.rowH } } : {}) }
+  if (!live) resolvedCache.set(node, r)
   return r
 }
 
@@ -254,8 +282,9 @@ export function computeLayout(input: LayoutInput): LayoutResult {
   const walk = (id: string, depth: number, branchColor: string, index: number, parentId: string | null, inDir: Dir, floating: boolean, treeRoot: string) => {
     const node = nodes[id]!
     const color = node.branchColor ?? branchColor
-    const text = override && override.id === id ? override.text : node.text
-    const r = resolveNode(node, depth, color, theme, inDir, text, epoch)
+    const live = override?.id === id
+    const text = live ? override!.text : node.text
+    const r = resolveNode(node, depth, color, theme, inDir, text, epoch, live)
     const dir: Dir = node.layout ? dirOfLayout(node.layout) : inDir === 'both' && depth > 0 ? 'right' : inDir
     items[id] = {
       id,
@@ -269,6 +298,7 @@ export function computeLayout(input: LayoutInput): LayoutResult {
       side: 'center',
       dir,
       lines: r.lines,
+      ...(r.image ? { image: r.image } : {}),
       style: r.style,
       hasChildren: node.children.length > 0,
       collapsed: !!node.collapsed && node.children.length > 0,

@@ -50,7 +50,7 @@ export function BulkBar() {
           <BarButton label="Move to…" icon={<FolderInput size={18} />} showLabel={wide} onClick={() => a.bulkMove(ids)} />
           <BarButton label={allFav ? 'Unfavorite' : 'Favorite'} icon={<Star size={18} fill={allFav ? 'currentColor' : 'none'} />} showLabel={wide} onClick={() => a.bulkFavorite(ids, !allFav)} />
           <BarButton label="Duplicate" icon={<Copy size={18} />} showLabel={wide} onClick={() => a.bulkDuplicate(ids)} />
-          <BarButton label="Export" icon={<Download size={18} />} showLabel={wide} onClick={() => a.bulkExport(ids)} />
+          <BarButton label="Export" icon={<Download size={18} />} showLabel={wide} onClick={() => void a.bulkExport(ids)} />
           <BarButton label="Move to Trash" icon={<Trash2 size={18} />} danger showLabel={wide} onClick={() => a.bulkTrash(ids)} />
         </>
       )}

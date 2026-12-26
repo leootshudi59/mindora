@@ -4,6 +4,8 @@ import { applyBackup, type RestoreResult } from '@/services/backup'
 import { describeStorageError, ensureSeeded, folderRepository, mapRepository } from '@/services/mapRepository'
 import { getTemplate, instantiateTemplate } from '@/services/templates'
 import type { LibraryBackup } from '@/features/export/importers'
+import type { PortableAssets } from '@/features/media/portable'
+import { cleanUnusedAssets, installAssets } from '@/services/assets'
 import { uid } from '@/utils/id'
 import { cloneMap, createEmptyMap } from '@/utils/tree'
 import { useUiStore } from './uiStore'
@@ -35,7 +37,7 @@ interface LibraryState {
   restoreFolder: (id: string) => Promise<void>
   deleteFolderForever: (id: string) => Promise<void>
   emptyTrash: () => Promise<void>
-  importMaps: (maps: MindMap[], folderId: string | null) => Promise<void>
+  importMaps: (imported: Array<{ map: MindMap; assets?: PortableAssets }>, folderId: string | null) => Promise<void>
   restoreBackup: (backup: LibraryBackup, mode: 'merge' | 'replace') => Promise<RestoreResult | null>
 }
 
@@ -47,6 +49,8 @@ export function folderSubtreeIds(folders: MindMapFolder[], id: string): string[]
   }
   return out
 }
+
+let cleaned = false
 
 export const useLibraryStore = create<LibraryState>((set, get) => {
   /**
@@ -94,6 +98,10 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
       await ensureSeeded()
       const [maps, folders] = await Promise.all([mapRepository.all(), folderRepository.all()])
       set({ maps, folders, loaded: true })
+      if (!cleaned) {
+        cleaned = true // once per visit, when there is nothing better to do
+        setTimeout(() => void cleanUnusedAssets().catch(() => undefined), 5000)
+      }
     },
 
     createMap: async ({ title, folderId, templateId }) => {
@@ -194,9 +202,12 @@ export const useLibraryStore = create<LibraryState>((set, get) => {
     },
 
     importMaps: async (imported, folderId) => {
-      const maps = imported.map((m) => ({ ...m, folderId }))
-      set((s) => ({ maps: [...maps, ...s.maps] }))
-      await persist(() => mapRepository.bulkPut(maps))
+      let maps = imported.map((i) => ({ ...i.map, folderId }))
+      await persist(async () => {
+        maps = await Promise.all(maps.map((m, i) => installAssets(m, imported[i]!.assets)))
+        set((s) => ({ maps: [...maps, ...s.maps] }))
+        await mapRepository.bulkPut(maps)
+      })
     },
     restoreBackup: async (backup, mode) => {
       try {

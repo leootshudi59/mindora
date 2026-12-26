@@ -1,8 +1,12 @@
+import { StickyNote } from 'lucide-react'
 import figtreeUrl from '@fontsource-variable/figtree/files/figtree-latin-wght-normal.woff2?url'
 import type { MindMap, MindMapNode } from '@/types'
-import { computeLayout, INDICATOR_W, type LayoutItem } from '@/features/editor/engine/layout'
+import { computeLayout, contentBoxes, INDICATOR_W, type LayoutItem } from '@/features/editor/engine/layout'
 import { computeBoundaries, computeConnections, computeEdges } from '@/features/editor/engine/paths'
+import { imageOf } from '@/features/editor/model/media'
 import { lucideIcons } from '@/features/editor/icons'
+import type { PortableAssets } from '@/features/media/portable'
+import { portableAssets } from '@/services/assets'
 import { nodeMetrics } from '@/styles/tokens'
 import { dfsOrder } from '@/utils/tree'
 import { buildPdf, pageSizeFor } from './pdf'
@@ -55,7 +59,7 @@ async function iconMarkup(names: string[], color: string): Promise<Record<string
   if (!names.length) return out
   const [{ createElement }, { renderToStaticMarkup }] = await Promise.all([import('react'), import('react-dom/server')])
   for (const name of new Set(names)) {
-    const Cmp = lucideIcons[name]
+    const Cmp = name === 'StickyNote' ? StickyNote : lucideIcons[name] // notes are not in the icon picker
     if (Cmp) out[name] = renderToStaticMarkup(createElement(Cmp, { size: 16, strokeWidth: 2.25, color }))
   }
   return out
@@ -103,7 +107,10 @@ export async function toSvg(map: MindMap, opts: RenderOptions = {}): Promise<{ s
   }
   const dark = layout.theme.dark
   const icons = await iconMarkup(names, dark ? '#e9e9f6' : '#1f1e30')
-  const glyphs = await iconMarkup(['Link2', 'StickyNote'].filter((g) => g in lucideIcons), dark ? '#e9e9f6' : '#1f1e30')
+  const glyphs = await iconMarkup(['Link2', 'StickyNote'], dark ? '#e9e9f6' : '#1f1e30')
+
+  // only the pictures that are visible, embedded so that the file stands on its own
+  const images = await portableAssets([{ nodes: Object.fromEntries(layout.order.map((id) => [id, nodes[id]!])) }])
 
   const parts: string[] = []
   for (const bd of boundaries) {
@@ -134,7 +141,7 @@ export async function toSvg(map: MindMap, opts: RenderOptions = {}): Promise<{ s
   for (const id of layout.order) {
     const it = layout.items[id]!
     const n = nodes[id]!
-    parts.push(renderNode(it, n, icons, glyphs))
+    parts.push(renderNode(it, n, icons, glyphs, images))
   }
 
   const pad = 56
@@ -150,7 +157,7 @@ export async function toSvg(map: MindMap, opts: RenderOptions = {}): Promise<{ s
   return { svg, width: w, height: h }
 }
 
-function renderNode(it: LayoutItem, n: MindMapNode, icons: Record<string, string>, glyphs: Record<string, string>): string {
+function renderNode(it: LayoutItem, n: MindMapNode, icons: Record<string, string>, glyphs: Record<string, string>, images: PortableAssets): string {
   const s = it.style
   const out: string[] = []
   const isLine = s.shape === 'line' && !s.fill
@@ -161,27 +168,38 @@ function renderNode(it: LayoutItem, n: MindMapNode, icons: Record<string, string
   }
   if (isLine) out.push(`<rect x="${n2(it.x)}" y="${n2(it.y + it.h - s.borderWidth)}" width="${n2(it.w)}" height="${s.borderWidth}" rx="1" fill="${s.border ?? s.branchColor}"/>`)
   const lh = s.fontSize * 1.3
-  let x = it.x + s.padX
+  const { image, row } = contentBoxes(it)
+  const src = image && images[imageOf(n)!.assetId]
+  if (image && src) {
+    const box = `x="${n2(image.x)}" y="${n2(image.y)}" width="${n2(image.w)}" height="${n2(image.h)}"`
+    const alt = imageOf(n)!.alt
+    out.push(`<clipPath id="clip-${esc(it.id)}"><rect ${box} rx="6"/></clipPath><image href="${src}" ${box} preserveAspectRatio="xMidYMid slice" clip-path="url(#clip-${esc(it.id)})">${alt ? `<title>${esc(alt)}</title>` : ''}</image>`)
+  }
+  const mid = row.y + row.h / 2
+  let x = row.x + s.padX
   if (n.icon?.kind === 'emoji') {
-    out.push(`<text x="${n2(x)}" y="${n2(it.y + it.h / 2)}" font-size="16" dominant-baseline="central">${esc(n.icon.value)}</text>`)
+    out.push(`<text x="${n2(x)}" y="${n2(mid)}" font-size="16" dominant-baseline="central">${esc(n.icon.value)}</text>`)
     x += 26
   } else if (n.icon?.kind === 'lucide' && icons[n.icon.value]) {
-    out.push(`<g transform="translate(${n2(x)} ${n2(it.y + it.h / 2 - 8)})">${icons[n.icon.value]}</g>`)
+    out.push(`<g transform="translate(${n2(x)} ${n2(mid - 8)})">${icons[n.icon.value]}</g>`)
     x += 26
   }
-  if (it.details) out.push(renderPerson(it, x, n))
-  const top = it.y + (it.h - it.lines.length * lh) / 2
+  if (it.details) out.push(renderPerson(it, x, row, n))
+  const top = mid - (it.lines.length * lh) / 2
+  // under an image the lines are centred
+  const textRight = row.x + row.w - s.padX - (n.link ? INDICATOR_W : 0) - (n.notes ? INDICATOR_W : 0)
+  const [tx, anchor] = image ? [(x + textRight) / 2, ' text-anchor="middle"'] : [x, '']
   if (!it.details) it.lines.forEach((line, i) => {
     if (!line) return
     out.push(
-      `<text x="${n2(x)}" y="${n2(top + (i + 0.5) * lh)}" fill="${s.color}" font-size="${s.fontSize}" font-weight="${s.fontWeight}"${s.italic ? ' font-style="italic"' : ''} dominant-baseline="central">${esc(line)}</text>`,
+      `<text x="${n2(tx)}" y="${n2(top + (i + 0.5) * lh)}"${anchor} fill="${s.color}" font-size="${s.fontSize}" font-weight="${s.fontWeight}"${s.italic ? ' font-style="italic"' : ''} dominant-baseline="central">${esc(line)}</text>`,
     )
   })
   // note / link indicators at the end of the topic
-  let mx = it.x + it.w - s.padX - (n.link ? INDICATOR_W : 0) - (n.notes ? INDICATOR_W : 0) + 2
+  let mx = row.x + row.w - s.padX - (n.link ? INDICATOR_W : 0) - (n.notes ? INDICATOR_W : 0) + 2
   for (const [flag, name] of [[n.link, 'Link2'], [n.notes, 'StickyNote']] as const) {
     if (!flag) continue
-    if (glyphs[name]) out.push(`<g transform="translate(${n2(mx)} ${n2(it.y + it.h / 2 - 8)})" opacity="0.72" color="${s.color}">${glyphs[name].replace(/stroke="[^"]*"/, `stroke="${s.color}"`)}</g>`)
+    if (glyphs[name]) out.push(`<g transform="translate(${n2(mx)} ${n2(mid - 8)})" opacity="0.72" color="${s.color}">${glyphs[name].replace(/stroke="[^"]*"/, `stroke="${s.color}"`)}</g>`)
     mx += INDICATOR_W
   }
   // collapsed branch: count badge
@@ -199,13 +217,13 @@ function renderNode(it: LayoutItem, n: MindMapNode, icons: Record<string, string
 const ME_COLOR = '#1a40ff'
 
 /** A person of a family tree: the name, then the facts in smaller type, centred like in the editor. */
-function renderPerson(it: LayoutItem, left: number, n: MindMapNode): string {
+function renderPerson(it: LayoutItem, left: number, row: { x: number; y: number; w: number; h: number }, n: MindMapNode): string {
   const s = it.style
   const { detailFont, detailLine, detailWeight } = nodeMetrics.person
   const lh = s.fontSize * nodeMetrics.lineHeight
-  const right = it.x + it.w - s.padX - (n.link ? INDICATOR_W : 0) - (n.notes ? INDICATOR_W : 0)
+  const right = row.x + row.w - s.padX - (n.link ? INDICATOR_W : 0) - (n.notes ? INDICATOR_W : 0)
   const cx = n2((left + right) / 2)
-  const top = it.y + (it.h - it.lines.length * lh - it.details!.length * detailLine) / 2
+  const top = row.y + (row.h - it.lines.length * lh - it.details!.length * detailLine) / 2
   const line = (t: string, y: number, attrs: string) => `<text x="${cx}" y="${n2(y)}" fill="${s.color}" text-anchor="middle" dominant-baseline="central" ${attrs}>${esc(t)}</text>`
   return [
     ...it.lines.map((l, i) => line(l, top + (i + 0.5) * lh, `font-size="${s.fontSize}" font-weight="${s.fontWeight}"${s.italic ? ' font-style="italic"' : ''}${n.text.trim() ? '' : ' opacity="0.5"'}`)),

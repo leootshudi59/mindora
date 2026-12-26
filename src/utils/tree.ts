@@ -140,6 +140,7 @@ export function cloneSubtree(nodes: NodeMap, id: string, newParentId: string | n
     if (src.position) node.position = { ...src.position }
     if (src.style) node.style = { ...src.style, ...(src.style.line ? { line: { ...src.style.line } } : {}) }
     if (src.icon) node.icon = { ...src.icon }
+    if (src.media) node.media = src.media.map((m) => ({ ...m }))
     if (src.person) node.person = { ...src.person }
     if (src.marriage) node.marriage = { ...src.marriage }
     if (src.ended) node.ended = { ...src.ended }

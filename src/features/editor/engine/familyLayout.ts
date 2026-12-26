@@ -3,9 +3,10 @@ import { marriageColor, nodeMetrics } from '@/styles/tokens'
 import { readableOn } from '@/utils/color'
 import { floatingIds } from '@/utils/tree'
 import { attachedParentOf, offspringOf, otherParentOf, personLines, sexSymbol, spousesOf, UNNAMED } from '../model/family'
+import { imageOf } from '../model/media'
 import { arrangeFamily, assignLanes, COUPLE_GAP, placeFamily, type Arrangement, type Shape } from './familyArrange'
-import { INDICATOR_W, type Bounds, type LayoutInput, type LayoutItem, type LayoutResult, type ResolvedStyle } from './layout'
-import { measureEpoch, wrapText } from './measure'
+import { IMAGE_RADIUS, INDICATOR_W, type Bounds, type LayoutInput, type LayoutItem, type LayoutResult, type ResolvedStyle } from './layout'
+import { IMAGE_GAP, measureEpoch, wrapText } from './measure'
 import { getTheme, type Theme } from './themes'
 
 /**
@@ -83,6 +84,7 @@ interface Resolved {
   h: number
   lines: string[]
   details: string[]
+  image?: LayoutItem['image']
 }
 const cache = new WeakMap<MindMapNode, Resolved>()
 
@@ -92,6 +94,8 @@ function resolvePerson(node: MindMapNode, branchColor: string, lineColor: string
   const hit = cache.get(node)
   if (hit && hit.key === key && !live) return hit
   const style = personStyle(node, branchColor, lineColor, theme)
+  const image = imageOf(node)
+  if (image) style.radius = Math.min(style.radius, IMAGE_RADIUS)
   const side = (node.icon ? nodeMetrics.iconSize + 8 : 0) + (node.link ? INDICATOR_W : 0) + (node.notes ? INDICATOR_W : 0)
   const room = P.maxWidth - style.padX * 2 - side
   // the ♂ / ♀ symbol closes the last line of the name, without ever wrapping alone
@@ -102,11 +106,13 @@ function resolvePerson(node: MindMapNode, branchColor: string, lineColor: string
   const facts = personLines(node.person, node).map((l) => wrapText(l, room, P.detailFont, P.detailWeight, false))
   const details = facts.flatMap((x) => x.lines)
   const textW = Math.ceil(Math.max(name.width + symbolW, ...facts.map((x) => x.width))) + 2
+  const rowH = Math.ceil(name.lines.length * style.fontSize * nodeMetrics.lineHeight + details.length * P.detailLine)
   const r: Resolved = {
     key,
     style,
-    w: Math.max(P.minWidth, textW + style.padX * 2 + side),
-    h: Math.max(P.minHeight, Math.ceil(name.lines.length * style.fontSize * nodeMetrics.lineHeight + details.length * P.detailLine + style.padY * 2)),
+    w: Math.ceil(Math.max(P.minWidth, textW + style.padX * 2 + side, image ? image.width + style.padY * 2 : 0)),
+    h: Math.ceil(Math.max(P.minHeight, rowH + style.padY * 2 + (image ? image.height + IMAGE_GAP : 0))),
+    ...(image ? { image: { w: image.width, h: image.height, rowW: textW + side, rowH } } : {}),
     lines,
     details,
   }
@@ -164,6 +170,7 @@ export function computeFamilyLayout({ nodes, rootId, layout, themeId, override }
         dir: 'down',
         lines: r.lines,
         details: r.details,
+        ...(r.image ? { image: r.image } : {}),
         style: r.style,
         ...(spouse && (node.marriage || node.ended) ? { knot: { married: !!node.marriage, ended: !!node.ended, color: r.style.line.color, fill: theme.canvas } } : {}),
         hasChildren: kids,

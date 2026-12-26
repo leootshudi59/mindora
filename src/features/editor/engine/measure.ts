@@ -89,13 +89,24 @@ export interface MeasureInput {
   hasIcon: boolean
   /** extra room on the right for the note / link indicators (px) */
   extraRight?: number
+  /** image shown above the text */
+  image?: { width: number; height: number } | null
+  /** being edited: keep room for a line of text even when there is none */
+  live?: boolean
 }
+
+/** Space between the image and the text, and least space around an image. */
+export const IMAGE_GAP = 8
+export const IMAGE_PAD = 8
 
 export interface Measured {
   w: number
   h: number
   lines: string[]
   textWidth: number
+  /** size of the row under the image: icon, text, indicators (0 high when the topic is only an image) */
+  rowW: number
+  rowH: number
 }
 
 const MIN_W: Record<NodeKind, number> = { root: 96, main: 56, sub: 36 }
@@ -104,11 +115,25 @@ const MIN_H: Record<NodeKind, number> = { root: 52, main: 36, sub: 28 }
 export function measureNode(i: MeasureInput): Measured {
   const m = nodeMetrics[i.kind]
   const iconW = (i.hasIcon ? nodeMetrics.iconSize + 8 : 0) + (i.extraRight ?? 0)
-  const maxText = m.maxWidth - i.padX * 2 - iconW
+  const maxText = Math.max(m.maxWidth - i.padX * 2, i.image?.width ?? 0) - iconW
   const { lines, width } = wrapText(i.text, maxText, i.fontSize, i.weight, i.italic)
   const tw = Math.ceil(width) + 2
   const textH = lines.length * i.fontSize * nodeMetrics.lineHeight
+  if (i.image) {
+    const pad = Math.max(i.padY, IMAGE_PAD)
+    const hasText = !!i.text.trim() || !!i.live
+    const rowW = Math.ceil((hasText ? tw : 0) + iconW)
+    const rowH = rowW ? Math.ceil(Math.max(hasText ? textH : 0, iconW ? nodeMetrics.iconSize : 0)) : 0
+    return {
+      w: Math.ceil(Math.max(MIN_W[i.kind], i.image.width + pad * 2, rowW ? rowW + i.padX * 2 : 0)),
+      h: Math.ceil(Math.max(MIN_H[i.kind], i.image.height + pad * 2 + (rowH ? IMAGE_GAP + rowH : 0))),
+      lines: hasText ? lines : [],
+      textWidth: hasText ? tw : 0,
+      rowW,
+      rowH,
+    }
+  }
   const w = Math.max(MIN_W[i.kind], Math.ceil(tw + i.padX * 2 + iconW))
   const h = Math.max(MIN_H[i.kind], Math.ceil(textH + i.padY * 2), i.hasIcon ? nodeMetrics.iconSize + i.padY * 2 : 0)
-  return { w, h, lines, textWidth: tw }
+  return { w, h, lines, textWidth: tw, rowW: Math.ceil(tw + iconW), rowH: h }
 }

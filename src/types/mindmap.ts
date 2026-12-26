@@ -3,8 +3,7 @@
  *
  * Everything persisted in IndexedDB, exported to JSON or restored from a backup follows these types.
  * The model is versioned (`schemaVersion`) and extensible: unknown properties survive a round trip
- * (see `ext`), and image support is already *reserved* (`media`, `assets`) so V2 can add it without
- * a migration of the existing fields.
+ * (see `ext`). Images are referenced by the topics (`media`) and stored apart (`MindMapAsset`).
  */
 
 export const SCHEMA_VERSION = 2
@@ -104,23 +103,21 @@ export interface NodeIcon {
   value: string
 }
 
-/** Reserved for V2 (images): a reference to an entry of `MindMap.assets`. */
+/** An image shown in a topic. The picture itself is a `MindMapAsset`, stored next to the maps. */
 export interface NodeMedia {
   assetId: string
+  /** Description, for screen readers, search and text exports. */
   alt?: string
+  /** Displayed size, in map units. */
   width?: number
   height?: number
 }
 
-/** Reserved for V2 (images). Nothing creates assets yet. */
+/** The bytes of an image. The id comes from the content, so the same picture is stored once however often it is used. */
 export interface MindMapAsset {
   id: string
-  kind: 'image'
   mime: string
-  width?: number
-  height?: number
-  /** Key of the binary in a future `assets` object store. */
-  blobKey: string
+  bytes: ArrayBuffer
 }
 
 /* ------------------------------------------------------------------ */
@@ -203,7 +200,7 @@ export interface MindMapNode {
   marriage?: Marriage
   /** Family tree, on a `spouse` only: the couple is divorced (or separated, when it was not married). */
   ended?: UnionEnd
-  /** Reserved for V2. */
+  /** Image of the topic (the first entry; a list so that several could be supported one day). */
   media?: NodeMedia[]
   /** Free-form data owned by future versions / plug-ins; preserved by import, export and migration. */
   ext?: Record<string, unknown>
@@ -262,8 +259,6 @@ export interface MindMap {
   boundaries: MindMapBoundary[]
   /** Last view of the canvas, restored when the map is reopened. */
   viewport?: Viewport
-  /** Reserved for V2 (images). */
-  assets?: Record<string, MindMapAsset>
   ext?: Record<string, unknown>
 }
 

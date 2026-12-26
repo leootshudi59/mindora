@@ -1,6 +1,8 @@
 import type { MindMap, MindMapConnection, MindMapFolder, MindMapNode, MindMapRevision } from '@/types'
 import { SCHEMA_VERSION } from '@/types'
 import { parseFolder, parseMap, repairTree, sanitizeColor, sanitizeUrl, type ParseResult } from '@/features/editor/model/normalize'
+import { usedAssets } from '@/features/editor/model/media'
+import { parsePortableAssets, type PortableAssets } from '@/features/media/portable'
 import { uid } from '@/utils/id'
 
 /**
@@ -14,6 +16,8 @@ export interface ImportedMap {
   map: MindMap
   warnings: string[]
   source: string
+  /** images of the topics, by the ids used in this file */
+  assets?: PortableAssets
 }
 
 export interface LibraryBackup {
@@ -24,6 +28,7 @@ export interface LibraryBackup {
   maps: MindMap[]
   folders: MindMapFolder[]
   revisions: MindMapRevision[]
+  assets?: PortableAssets
 }
 
 export type ImportOutcome =
@@ -36,6 +41,16 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 /* ------------------------------------------------------------------ */
 /* JSON                                                                */
 /* ------------------------------------------------------------------ */
+
+/** Images are optional: a topic whose image is not in the file is imported with an empty frame, and the user is told. */
+function readAssets(raw: unknown, maps: MindMap[], warnings: string[]): PortableAssets {
+  const assets = parsePortableAssets(raw)
+  const used = new Set<string>()
+  for (const m of maps) usedAssets(m.nodes, used)
+  const missing = [...used].filter((id) => !assets[id]).length
+  if (missing) warnings.push(missing === 1 ? 'An image is missing from this file or unreadable.' : `${missing} images are missing from this file or unreadable.`)
+  return assets
+}
 
 /** A single exported map, a library backup, or a bare map object. */
 export function parseJsonImport(text: string, source = 'file'): ImportOutcome {
@@ -55,7 +70,8 @@ export function parseJsonImport(text: string, source = 'file'): ImportOutcome {
   }
   const r = parseMap(candidate, { freshId: true })
   if (!r.ok) return { kind: 'error', errors: r.errors }
-  return { kind: 'maps', maps: [{ map: r.value, warnings: r.warnings, source }] }
+  const assets = readAssets(raw.assets, [r.value], r.warnings)
+  return { kind: 'maps', maps: [{ map: r.value, warnings: r.warnings, source, assets }] }
 }
 
 export function parseBackupObject(raw: Record<string, unknown>): ImportOutcome {
@@ -100,7 +116,8 @@ export function parseBackupObject(raw: Record<string, unknown>): ImportOutcome {
     }
   }
   if (!maps.length && !folders.length) return { kind: 'error', errors: ['The backup is empty or unreadable.', ...warnings] }
-  return { kind: 'backup', backup: { app: 'mindora', format: BACKUP_FORMAT, version: SCHEMA_VERSION, exportedAt: typeof raw.exportedAt === 'string' ? raw.exportedAt : '', maps, folders, revisions }, warnings }
+  const assets = readAssets(raw.assets, maps, warnings)
+  return { kind: 'backup', backup: { app: 'mindora', format: BACKUP_FORMAT, version: SCHEMA_VERSION, exportedAt: typeof raw.exportedAt === 'string' ? raw.exportedAt : '', maps, folders, revisions, assets }, warnings }
 }
 
 /* ------------------------------------------------------------------ */

@@ -11,6 +11,7 @@ import {
   CornerLeftUp,
   Cpu,
   Heart,
+  ImagePlus,
   IndentDecrease,
   IndentIncrease,
   Link2,
@@ -28,7 +29,9 @@ import { MenuItem, MenuList, MenuSeparator } from '@/components/Menu'
 import { displayedPeers, useEditorStore } from '@/store/editorStore'
 import { useUiStore } from '@/store/uiStore'
 import { bloodParentOf, hasOffspring, isFamily } from '../model/family'
+import { imageOf } from '../model/media'
 import { canAddParent } from '../model/operations'
+import { pickImages } from '@/features/media/images'
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 export const MOD = isMac ? '⌘' : 'Ctrl'
@@ -73,7 +76,22 @@ export function ActionsMenu({ onDone }: { onDone: () => void }) {
     } catch {
       /* clipboard read not permitted: fall back to what was copied inside Mindora */
     }
+    if (!text) {
+      try {
+        for (const item of await navigator.clipboard.read()) {
+          const type = item.types.find((t) => t.startsWith('image/'))
+          if (type) return void (await s.addImages([await item.getType(type)], { nodeId: id }))
+        }
+      } catch {
+        /* pictures can't be read here: Ctrl/⌘ + V still works */
+      }
+    }
     if (!s.paste(text)) toast('Nothing to paste')
+  }
+
+  const chooseImage = async () => {
+    const files = await pickImages()
+    if (files.length) await s.addImages(files, { nodeId: id, replace: true })
   }
 
   return (
@@ -88,6 +106,7 @@ export function ActionsMenu({ onDone }: { onDone: () => void }) {
       <MenuItem icon={<Pencil size={18} />} label="Edit text" shortcut="F2" onClick={run(() => s.startEdit(id))} />
       <MenuItem icon={<StickyNote size={18} />} label={node.notes ? 'Edit note…' : 'Add note…'} shortcut={`${ALT} N`} onClick={run(() => s.setNotesFor(id))} />
       <MenuItem icon={<Link2 size={18} />} label={node.link ? 'Edit link…' : 'Add link…'} shortcut={`${MOD} K`} onClick={run(() => s.setLinkFor(id))} />
+      <MenuItem icon={<ImagePlus size={18} />} label={`${imageOf(node) ? 'Replace' : 'Add'} ${family ? 'photo' : 'image'}…`} onClick={run(() => void chooseImage())} />
       <MenuSeparator />
       <MenuItem icon={<Copy size={18} />} label="Copy" shortcut={`${MOD} C`} onClick={run(() => void copy(false))} />
       <MenuItem icon={<Scissors size={18} />} label="Cut" shortcut={`${MOD} X`} disabled={isRoot && !many} onClick={run(() => void copy(true))} />

@@ -42,6 +42,10 @@ function sameItem(a: LayoutItem, b: LayoutItem): boolean {
     a.descent?.dx === b.descent?.dx &&
     a.descent?.dy === b.descent?.dy &&
     a.descent?.bus === b.descent?.bus &&
+    a.image?.w === b.image?.w &&
+    a.image?.h === b.image?.h &&
+    a.image?.rowW === b.image?.rowW &&
+    a.image?.rowH === b.image?.rowH &&
     sameLines(a.details ?? [], b.details ?? []) &&
     sameLines(a.lines, b.lines)
   )
