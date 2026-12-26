@@ -206,6 +206,7 @@ function sanitizeNode(id: string, v: Raw): MindMapNode {
   if (typeof v.coParentId === 'string' || v.coParentId === null) n.coParentId = v.coParentId
   const marriage = sanitizeMarriage(v.marriage)
   if (marriage && n.relation === 'spouse') n.marriage = marriage
+  if (isObj(v.ended) && n.relation === 'spouse') n.ended = typeof v.ended.date === 'string' && v.ended.date.trim() ? { date: v.ended.date } : {}
   if (Array.isArray(v.media) && v.media.length) n.media = v.media.filter(isObj).map((m) => ({ ...(m as object) })) as MindMapNode['media']
   if (isObj(v.ext)) n.ext = v.ext
   return n
@@ -462,7 +463,7 @@ export function checkInvariants(map: Pick<MindMap, 'rootId' | 'nodes' | 'connect
     if (n.parentId !== parent) problems.push(`parent mismatch at ${id}`)
     if (n.relation === 'spouse' && parent === null) problems.push(`misplaced spouse ${id}`)
     if (!n.relation && parent !== null && nodes[parent]?.relation === 'spouse' && n.coParentId !== null && !otherParentOf(nodes, id)) problems.push(`${id} hangs from a spouse without saying from which union`)
-    if (n.marriage && n.relation !== 'spouse') problems.push(`marriage without a spouse at ${id}`)
+    if ((n.marriage || n.ended) && n.relation !== 'spouse') problems.push(`marriage or divorce without a spouse at ${id}`)
     if (n.relation === 'parent' && (parent === null || !nodes[parent]?.relation || attachedParentOf(nodes, parent) !== id)) problems.push(`misplaced parent ${id}`)
     if (n.coParentId && (nodes[n.coParentId]?.relation !== 'spouse' || nodes[n.coParentId]?.parentId !== bloodParentOf(nodes, id))) problems.push(`other parent of ${id} is not a spouse of its parent`)
     n.children.forEach((c, i) => {

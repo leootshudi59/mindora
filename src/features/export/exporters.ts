@@ -117,7 +117,10 @@ export async function toSvg(map: MindMap, opts: RenderOptions = {}): Promise<{ s
         : `<path d="${e.d}" fill="none" stroke="${e.color}" stroke-width="${e.strokeWidth}" stroke-linecap="round"${e.dasharray ? ` stroke-dasharray="${e.dasharray}"` : ''}/>`,
     )
   }
-  for (const { rings } of edges) if (rings) parts.push(`<path d="${rings.d}" fill="${rings.fill}" stroke="${rings.color}" stroke-width="2"/>`)
+  for (const { knot } of edges) {
+    if (knot?.rings) parts.push(`<path d="${knot.rings}" fill="${knot.fill}" stroke="${knot.color}" stroke-width="2"/>`)
+    if (knot?.slash) parts.push(`<path d="${knot.slash}" stroke="${knot.fill}" stroke-width="6" stroke-linecap="round"/><path d="${knot.slash}" stroke="${knot.color}" stroke-width="2" stroke-linecap="round"/>`)
+  }
   for (const c of connections) {
     parts.push(`<path d="${c.d}" fill="none" stroke="${c.color}" stroke-width="${c.width}" stroke-linecap="round"${c.dasharray ? ` stroke-dasharray="${c.dasharray}"` : ''}/>`)
     for (const a of c.arrows) parts.push(`<path d="${a}" fill="${c.color}"/>`)

@@ -13,6 +13,7 @@ import type {
   Point,
   ThemeId,
   ViewMode,
+  UnionEnd,
   Viewport,
 } from '@/types'
 import { ensureSeeded, mapRepository, revisionRepository } from '@/services/mapRepository'
@@ -178,6 +179,8 @@ interface EditorState {
   setMe: (id: string | null) => void
   /** `null` = not married; `spouseId` is the attached spouse of the couple */
   updateMarriage: (spouseId: string, patch: Marriage | null, session: string) => void
+  /** divorce or separation; `null` = still together */
+  updateUnionEnd: (spouseId: string, end: UnionEnd | null, session: string) => void
   setOtherParent: (childId: string, coParentId: string | null) => void
   setPersonOpen: (open: boolean) => void
   clearPersonFocus: () => void
@@ -236,7 +239,7 @@ export function searchMatches(map: MindMap | null, query: string): string[] {
   if (!map || !q) return []
   return dfsOrder(map.nodes, map.rootId).filter((id) => {
     const n = map.nodes[id]!
-    return n.text.toLowerCase().includes(q) || (n.notes?.toLowerCase().includes(q) ?? false) || personLines(n.person, n.marriage).some((l) => l.toLowerCase().includes(q))
+    return n.text.toLowerCase().includes(q) || (n.notes?.toLowerCase().includes(q) ?? false) || personLines(n.person, n).some((l) => l.toLowerCase().includes(q))
   })
 }
 
@@ -863,6 +866,12 @@ export const useEditorStore = create<EditorState>((set, get) => {
       if (!map) return
       const nodes = ops.setMarriage(map.nodes, spouseId, patch)
       if (nodes !== map.nodes) commit('Edit marriage', { nodes }, {}, { key: `marriage:${spouseId}:${session}`, mergeWindow: Infinity })
+    },
+    updateUnionEnd: (spouseId, end, session) => {
+      const { map } = get()
+      if (!map) return
+      const nodes = ops.setUnionEnd(map.nodes, spouseId, end)
+      if (nodes !== map.nodes) commit(map.nodes[spouseId]!.marriage ? 'Edit divorce' : 'Edit separation', { nodes }, {}, { key: `union-end:${spouseId}:${session}`, mergeWindow: Infinity })
     },
     setOtherParent: (childId, coParentId) => {
       const { map } = get()

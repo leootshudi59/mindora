@@ -1,4 +1,4 @@
-import type { Marriage, MindMap, MindMapNode, PersonDetails } from '@/types'
+import type { MindMap, MindMapNode, PersonDetails } from '@/types'
 import type { NodeMap } from '@/utils/tree'
 
 /**
@@ -90,13 +90,14 @@ const event = (symbol: string, year: number | string | undefined, place: string 
 /** ♂ / ♀, or nothing when the sex is not specified. U+FE0E asks for the plain glyph, not the emoji. */
 export const sexSymbol = (p: PersonDetails | undefined): string => (p?.sex === 'male' ? '♂\uFE0E' : p?.sex === 'female' ? '♀\uFE0E' : '')
 
-/** The lines written under a person's name: "née Martin", "° 1923, Lyon", "⚭ 1948, Nice", "† 1998, Paris". */
-export function personLines(p: PersonDetails = {}, marriage?: Marriage): string[] {
+/** The lines written under a person's name: "née Martin", "° 1923, Lyon", "⚭ 1948, Nice", "div. 1960", "† 1998, Paris". */
+export function personLines(p: PersonDetails = {}, { marriage, ended }: Pick<MindMapNode, 'marriage' | 'ended'> = {}): string[] {
   const maiden = p.maidenName?.trim()
   return [
     maiden ? `${p.sex === 'male' ? 'né' : 'née'} ${maiden}` : null,
     event('°', p.birthYear, p.birthPlace),
     event('⚭', marriage?.date, marriage?.place),
+    event(marriage ? 'div.' : 'sep.', ended?.date, undefined),
     event('†', p.deathYear, p.deathPlace),
   ].filter((l): l is string => !!l)
 }
@@ -105,6 +106,12 @@ export function withoutMe(p: PersonDetails): PersonDetails | undefined {
   const next = { ...p }
   delete next.isMe
   return Object.keys(next).length ? next : undefined
+}
+
+/** What a couple is, for lists: a sign and its meaning. "≠" for a separation, as ⚮ only means divorced. */
+export function coupleSign(spouse: Pick<MindMapNode, 'marriage' | 'ended'>): { sign: string; label: string } {
+  if (spouse.ended) return spouse.marriage ? { sign: '⚮', label: 'Divorced' } : { sign: '≠', label: 'Separated' }
+  return spouse.marriage ? { sign: '⚭', label: 'Married' } : { sign: '&', label: 'Couple' }
 }
 
 /** Lists do not show who the two parents are: this says it when the parent has several unions. */
@@ -118,9 +125,9 @@ export function parentsNote(nodes: NodeMap, id: string): string | null {
 /** One-line label for text formats; for an ordinary topic it is just its text. */
 export function personLabel(n: MindMapNode, nodes: NodeMap = {}): string {
   const note = parentsNote(nodes, n.id)
-  const facts = [...(n.person?.isMe ? ['me'] : []), ...personLines(n.person, n.marriage), ...(note ? [note] : [])]
+  const facts = [...(n.person?.isMe ? ['me'] : []), ...personLines(n.person, n), ...(note ? [note] : [])]
   const sex = sexSymbol(n.person)
-  return `${isSpouse(n) ? (n.marriage ? '⚭ ' : '& ') : n.relation === 'parent' ? '↑ ' : ''}${n.text}${sex ? ` ${sex}` : ''}${facts.length ? ` (${facts.join(' · ')})` : ''}`
+  return `${isSpouse(n) ? `${coupleSign(n).sign} ` : n.relation === 'parent' ? '↑ ' : ''}${n.text}${sex ? ` ${sex}` : ''}${facts.length ? ` (${facts.join(' · ')})` : ''}`
 }
 
 /** What is wrong with the years, in plain words. The data is kept: this is a hint, not a refusal. */
@@ -174,7 +181,10 @@ export function repairFamily(nodes: NodeMap): void {
   }
   let me = false
   for (const n of Object.values(nodes)) {
-    if (!isSpouse(n)) delete n.marriage
+    if (!isSpouse(n)) {
+      delete n.marriage
+      delete n.ended
+    }
     if (n.person?.isMe) {
       if (me) n.person = withoutMe(n.person)
       me = true

@@ -99,7 +99,7 @@ function resolvePerson(node: MindMapNode, branchColor: string, lineColor: string
   const symbolW = symbol ? style.fontSize * 1.25 : 0
   const name = wrapText(text.trim() ? text : UNNAMED, room - symbolW, style.fontSize, style.fontWeight, style.italic)
   const lines = symbol ? name.lines.map((l, i) => (i === name.lines.length - 1 ? `${l}\u00A0${symbol}` : l)) : name.lines
-  const facts = personLines(node.person, node.marriage).map((l) => wrapText(l, room, P.detailFont, P.detailWeight, false))
+  const facts = personLines(node.person, node).map((l) => wrapText(l, room, P.detailFont, P.detailWeight, false))
   const details = facts.flatMap((x) => x.lines)
   const textW = Math.ceil(Math.max(name.width + symbolW, ...facts.map((x) => x.width))) + 2
   const r: Resolved = {
@@ -165,7 +165,7 @@ export function computeFamilyLayout({ nodes, rootId, layout, themeId, override }
         lines: r.lines,
         details: r.details,
         style: r.style,
-        ...(spouse && node.marriage ? { rings: { color: r.style.line.color, fill: theme.canvas } } : {}),
+        ...(spouse && (node.marriage || node.ended) ? { knot: { married: !!node.marriage, ended: !!node.ended, color: r.style.line.color, fill: theme.canvas } } : {}),
         hasChildren: kids,
         collapsed: kids && !!node.collapsed,
         descendants: kids ? peopleBelow(id) : 0,

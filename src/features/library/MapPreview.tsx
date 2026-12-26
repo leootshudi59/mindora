@@ -1,5 +1,6 @@
 import { memo, useMemo } from 'react'
 import type { MindMap } from '@/types'
+import { CoupleKnot } from '@/features/editor/CoupleKnot'
 import { computeLayout } from '@/features/editor/engine/layout'
 import { computeEdges } from '@/features/editor/engine/paths'
 import { useFontsEpoch } from '@/hooks/useFontsEpoch'
@@ -39,7 +40,7 @@ export const MapPreview = memo(function MapPreview({ map, className }: Props) {
       {edges.map((e) =>
         e.filled ? <path key={e.id} d={e.d} fill={e.color} /> : <path key={e.id} d={e.d} fill="none" stroke={e.color} strokeWidth={e.strokeWidth} strokeLinecap="round" />,
       )}
-      {edges.map((e) => e.rings && <path key={e.id} d={e.rings.d} fill={e.rings.fill} stroke={e.rings.color} strokeWidth={2} />)}
+      {edges.map((e) => e.knot && <CoupleKnot key={e.id} knot={e.knot} />)}
       {layout.order.map((id) => {
         const it = layout.items[id]!
         const s = it.style

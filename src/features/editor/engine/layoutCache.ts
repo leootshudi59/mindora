@@ -35,8 +35,10 @@ function sameItem(a: LayoutItem, b: LayoutItem): boolean {
     a.treeRoot === b.treeRoot &&
     a.style === b.style &&
     a.over === b.over &&
-    a.rings?.color === b.rings?.color &&
-    a.rings?.fill === b.rings?.fill &&
+    a.knot?.married === b.knot?.married &&
+    a.knot?.ended === b.knot?.ended &&
+    a.knot?.color === b.knot?.color &&
+    a.knot?.fill === b.knot?.fill &&
     a.descent?.dx === b.descent?.dx &&
     a.descent?.dy === b.descent?.dy &&
     a.descent?.bus === b.descent?.bus &&

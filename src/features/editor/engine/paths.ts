@@ -12,8 +12,8 @@ export interface EdgeGeom {
   strokeWidth: number
   color: string
   dasharray?: string
-  /** wedding rings on the line of a married couple; drawn above every line */
-  rings?: { d: string; color: string; fill: string }
+  /** drawn above every line, on the line of a couple: the wedding rings, then the stroke of a divorce or separation */
+  knot?: { rings?: string; slash?: string; color: string; fill: string }
 }
 
 type Pt = [number, number]
@@ -130,7 +130,11 @@ function computeFamilyEdge(child: LayoutItem, parent: LayoutItem): EdgeGeom {
     const hang = p1[0] + (right ? -COUPLE_GAP : COUPLE_GAP) / 2
     const from: Pt = [parent.x + parent.w * (right ? 0.8 : 0.2), parent.y]
     const geom = stroked(child.over ? roundedPolyline([from, [from[0], from[1] - 12], [hang, from[1] - 12], [hang, p1[1]], p1], 8) : roundedPolyline([p0, p1], 0))
-    if (child.rings) geom.rings = { ...child.rings, d: ringsPath(hang, p1[1]) }
+    if (child.knot) {
+      const { married, ended, color, fill } = child.knot
+      const y = p1[1]
+      geom.knot = { color, fill, ...(married ? { rings: ringsPath(hang, y) } : {}), ...(ended ? { slash: `M${f(hang - 6)},${f(y + 12)}L${f(hang + 6)},${f(y - 12)}` } : {}) }
+    }
     return geom
   }
   // an attached parent is stored under its child, but the branch still runs from the parent down

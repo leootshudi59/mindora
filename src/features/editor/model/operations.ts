@@ -11,6 +11,7 @@ import type {
   NodeStyle,
   PersonDetails,
   Point,
+  UnionEnd,
 } from '@/types'
 import { uid } from '@/utils/id'
 import {
@@ -192,6 +193,16 @@ export function setMarriage(nodes: NodeMap, spouseId: string, patch: Marriage | 
   const next = { ...n }
   if (patch) next.marriage = prune({ ...n.marriage, ...patch }) ?? {}
   else delete next.marriage
+  return { ...nodes, [spouseId]: next }
+}
+
+/** Ends a union or edits its end (`null` = still together). `spouseId` is the attached spouse. */
+export function setUnionEnd(nodes: NodeMap, spouseId: string, end: UnionEnd | null): NodeMap {
+  const n = nodes[spouseId]
+  if (!n || !isSpouse(n)) return nodes
+  const next = { ...n }
+  if (end) next.ended = prune(end) ?? {}
+  else delete next.ended
   return { ...nodes, [spouseId]: next }
 }
 
@@ -396,6 +407,7 @@ export function detachToFloating(doc: Doc, id: string, position: Point): Doc | n
   delete f.side
   delete f.relation
   delete f.marriage
+  delete f.ended
   if (!attachedParentOf(nodes, id)) delete f.coParentId
   nodes = forgetSpouses({ ...nodes, [id]: f }, n.parentId, new Set([id, ...descendantsOf(doc.nodes, id)]))
   nodes = raiseAttachedParents(nodes, id)

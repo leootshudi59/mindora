@@ -141,6 +141,12 @@ export interface PersonDetails {
   isMe?: true
 }
 
+/** The end of a union while both were alive: a divorce for a married couple, a separation otherwise. */
+export interface UnionEnd {
+  /** As written by the user, like the date of a marriage. */
+  date?: string
+}
+
 /** The marriage of a couple. Its presence is what says "married"; both facts are optional. */
 export interface Marriage {
   /** As written by the user: "1998", "12 June 1998", "about 1850"… */
@@ -195,6 +201,8 @@ export interface MindMapNode {
   coParentId?: string | null
   /** Family tree, on a `spouse` only: its marriage with the person it is attached to. Absent = a couple, not married. */
   marriage?: Marriage
+  /** Family tree, on a `spouse` only: the couple is divorced (or separated, when it was not married). */
+  ended?: UnionEnd
   /** Reserved for V2. */
   media?: NodeMedia[]
   /** Free-form data owned by future versions / plug-ins; preserved by import, export and migration. */

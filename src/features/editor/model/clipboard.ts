@@ -145,6 +145,7 @@ export function pasteClip(doc: Doc, payload: ClipPayload, to: PasteTarget): { do
       n.layoutMode = 'auto'
       delete n.relation // a pasted person is a child, whatever they were before
       delete n.marriage
+      delete n.ended
       if (other) n.coParentId = other
       nodes[id] = n
     }
@@ -160,6 +161,7 @@ export function pasteClip(doc: Doc, payload: ClipPayload, to: PasteTarget): { do
       const n: MindMapNode = { ...nodes[id]!, layoutMode: 'manual', position: { x: base.x + i * 24, y: base.y + i * 24 } }
       delete n.relation
       delete n.marriage
+      delete n.ended
       nodes[id] = n
       r.children.forEach(relink)
       created.push(id)

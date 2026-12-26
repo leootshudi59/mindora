@@ -21,13 +21,13 @@ function relationOf(map: MindMap, id: string): string {
   const other = otherParentOf(map.nodes, id)
   const childOf = parent ? `hild of ${nameOf(map, parent)}${other ? ` and ${nameOf(map, other)}` : ''}` : ''
   if (!n.relation) return `C${childOf}`
-  return `${isSpouse(n) ? 'Spouse' : 'Parent'} of ${nameOf(map, n.parentId)}${childOf ? ` · c${childOf}` : ''}`
+  return `${isSpouse(n) ? (n.ended ? 'Former spouse' : 'Spouse') : 'Parent'} of ${nameOf(map, n.parentId)}${childOf ? ` · c${childOf}` : ''}`
 }
 
-function Check({ label, checked, onChange }: { label: string; checked: boolean; onChange: (on: boolean) => void }) {
+function Check({ label, describe, checked, onChange }: { label: string; /** full name for screen readers, when the label relies on its place */ describe?: string; checked: boolean; onChange: (on: boolean) => void }) {
   return (
     <label className="mb-3 flex items-center gap-2.5 text-sm font-medium">
-      <input type="checkbox" className="size-4 shrink-0 accent-[var(--mm-brand)]" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <input type="checkbox" className="size-4 shrink-0 accent-[var(--mm-brand)]" aria-label={describe} checked={checked} onChange={(e) => onChange(e.target.checked)} />
       <span className="min-w-0 truncate">{label}</span>
     </label>
   )
@@ -43,6 +43,7 @@ function Fields({ map, id }: { map: MindMap; id: string }) {
   const setParents = useEditorStore((s) => s.setParents)
   const setMe = useEditorStore((s) => s.setMe)
   const updateMarriage = useEditorStore((s) => s.updateMarriage)
+  const updateUnionEnd = useEditorStore((s) => s.updateUnionEnd)
   const clearPersonFocus = useEditorStore((s) => s.clearPersonFocus)
   const nameRef = useRef<HTMLInputElement>(null)
   // everything typed during one visit of a field is one undo step
@@ -106,7 +107,8 @@ function Fields({ map, id }: { map: MindMap; id: string }) {
         </p>
       )}
       {couples.map((c) => {
-        const marriage = map.nodes[c]!.marriage
+        const { marriage, ended } = map.nodes[c]!
+        const end = marriage ? { done: 'Divorced', what: 'Divorce' } : { done: 'Separated', what: 'Separation' }
         const other = nameOf(map, c === id ? partnerOf(map.nodes, c) : c)
         const field = (key: 'date' | 'place') => ({
           value: marriage?.[key] ?? '',
@@ -123,6 +125,19 @@ function Fields({ map, id }: { map: MindMap; id: string }) {
                 <TextField label="Marriage" aria-label={`Date of marriage with ${other}`} placeholder="Date or year" {...field('date')} />
                 <TextField label="Place" aria-label={`Place of marriage with ${other}`} {...field('place')} />
               </div>
+            )}
+            <Check label={end.done} describe={`${end.done} from ${other}`} checked={!!ended} onChange={(on) => updateUnionEnd(c, on ? {} : null, `ended:${Date.now()}`)} />
+            {ended && (
+              <TextField
+                label={end.what}
+                aria-label={`Date of ${end.what.toLowerCase()} from ${other}`}
+                placeholder="Date or year"
+                autoComplete="off"
+                spellCheck={false}
+                value={ended.date ?? ''}
+                onFocus={startVisit}
+                onChange={(e) => updateUnionEnd(c, { date: e.target.value || undefined }, `date:${visit.current}`)}
+              />
             )}
             {couples.length > 1 && (
               <Button type="button" variant="ghost" size="sm" className="-ml-2 max-w-full" icon={<Baby size={16} />} onClick={() => addRelative('child', c)}>

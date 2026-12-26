@@ -68,8 +68,8 @@ export interface LayoutItem {
   details?: string[]
   /** Family tree only, on a spouse who is not next to its partner: the line goes over whoever is in between. */
   over?: boolean
-  /** Family tree only, on a married spouse: the wedding rings drawn on the line of the couple. */
-  rings?: { color: string; fill: string }
+  /** Family tree only, on a spouse: what is drawn on the line of the couple — wedding rings, and a stroke through a union that ended. */
+  knot?: { married: boolean; ended: boolean; color: string; fill: string }
   /**
    * Family tree only: where the branch to a child leaves its parents, relative to the parent's top-left corner.
    * On a parent attached above its child (`side: 'up'`), it is relative to that parent itself.
