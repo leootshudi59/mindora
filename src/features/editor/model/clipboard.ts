@@ -1,6 +1,7 @@
 import type { MindMapConnection, MindMapNode, Point } from '@/types'
 import { uid } from '@/utils/id'
 import { dfsOrder, floatingIds, topLevelIds, type Doc, type NodeMap } from '@/utils/tree'
+import { onlySpouse, partnerOf } from './family'
 import { setChildren, renumberFloatingTopics } from './operations'
 
 /**
@@ -16,6 +17,8 @@ export interface ClipNode {
   ref: number
   data: Omit<MindMapNode, 'id' | 'parentId' | 'order' | 'children'>
   children: ClipNode[]
+  /** family tree: `ref` of the other parent, when it was copied too (`null` = explicitly unknown) */
+  coRef?: number | null
 }
 
 export interface ClipConnection {
@@ -39,15 +42,21 @@ export function extractClip(doc: Doc, ids: readonly string[]): ClipPayload | nul
   if (!roots.length) return null
   let ref = 0
   const refs = new Map<string, number>()
+  const withOther: Array<[ClipNode, string | null]> = []
   const walk = (id: string): ClipNode => {
     const n = doc.nodes[id]!
-    const { id: _id, parentId: _p, order: _o, children, ...data } = n
+    const { id: _id, parentId: _p, order: _o, children, coParentId, ...data } = n
     const node: ClipNode = { ref: ref++, data: structuredCloneSafe(data), children: [] }
     refs.set(id, node.ref)
+    if (coParentId !== undefined) withOther.push([node, coParentId])
     node.children = children.filter((c) => doc.nodes[c]).map(walk)
     return node
   }
   const tops = roots.map(walk)
+  for (const [node, co] of withOther) {
+    const r = co === null ? null : refs.get(co)
+    if (r !== undefined) node.coRef = r
+  }
   const connections: ClipConnection[] = doc.connections
     .filter((c) => refs.has(c.fromId) && refs.has(c.toId))
     .map(({ id: _id, fromId, toId, ...data }) => ({ from: refs.get(fromId)!, to: refs.get(toId)!, data: structuredCloneSafe(data) }))
@@ -101,7 +110,10 @@ export interface PasteTarget {
 }
 
 /** Inserts a payload with fresh ids. Returns the new document and the ids of the pasted top-most topics. */
-export function pasteClip(doc: Doc, payload: ClipPayload, target: PasteTarget): { doc: Doc; ids: string[] } | null {
+export function pasteClip(doc: Doc, payload: ClipPayload, to: PasteTarget): { doc: Doc; ids: string[] } | null {
+  // pasting on a spouse adds children to the couple
+  const target = to.parentId ? { ...to, parentId: partnerOf(doc.nodes, to.parentId) } : to
+  const other = to.parentId && target.parentId !== to.parentId ? to.parentId : target.parentId ? onlySpouse(doc.nodes, target.parentId) : undefined
   if (!payload.roots.length) return null
   let nodes: NodeMap = { ...doc.nodes }
   const refToId = new Map<number, string>()
@@ -112,6 +124,10 @@ export function pasteClip(doc: Doc, payload: ClipPayload, target: PasteTarget): 
     nodes[id] = node
     node.children = c.children.map((k, i) => make(k, id, i))
     return id
+  }
+  const relink = (c: ClipNode) => {
+    if (c.coRef !== undefined) nodes[refToId.get(c.ref)!]!.coParentId = c.coRef === null ? null : refToId.get(c.coRef)
+    c.children.forEach(relink)
   }
   const parentId = target.parentId ?? null
   const created: string[] = []
@@ -125,8 +141,11 @@ export function pasteClip(doc: Doc, payload: ClipPayload, target: PasteTarget): 
       delete n.position
       delete n.side
       n.layoutMode = 'auto'
+      delete n.relation // a pasted person is a child, whatever they were before
+      if (other) n.coParentId = other
       nodes[id] = n
     }
+    payload.roots.forEach((r) => r.children.forEach(relink))
     nodes = setChildren(nodes, parentId, [...parent.children.slice(0, at), ...newIds, ...parent.children.slice(at)])
     nodes[parentId] = { ...nodes[parentId]!, collapsed: false }
     created.push(...newIds)
@@ -135,7 +154,10 @@ export function pasteClip(doc: Doc, payload: ClipPayload, target: PasteTarget): 
     const start = floatingIds(nodes, doc.rootId).length + 1
     payload.roots.forEach((r, i) => {
       const id = make(r, null, start + i)
-      nodes[id] = { ...nodes[id]!, layoutMode: 'manual', position: { x: base.x + i * 24, y: base.y + i * 24 } }
+      const n: MindMapNode = { ...nodes[id]!, layoutMode: 'manual', position: { x: base.x + i * 24, y: base.y + i * 24 } }
+      delete n.relation
+      nodes[id] = n
+      r.children.forEach(relink)
       created.push(id)
     })
   }

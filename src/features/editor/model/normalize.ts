@@ -8,6 +8,7 @@ import type {
   MindMapFolder,
   MindMapNode,
   NodeStyle,
+  PersonDetails,
   Point,
   ThemeId,
   Viewport,
@@ -15,6 +16,7 @@ import type {
 } from '@/types'
 import { SCHEMA_VERSION } from '@/types'
 import { uid } from '@/utils/id'
+import { repairFamily } from './family'
 
 /**
  * Validation, repair and migration of persisted / imported data.
@@ -36,7 +38,7 @@ export interface ParseFail {
 }
 export type ParseResult<T> = ParseOk<T> | ParseFail
 
-const LAYOUTS: readonly MindMapLayout[] = ['map', 'right', 'left', 'org', 'list', 'manual']
+const LAYOUTS: readonly MindMapLayout[] = ['map', 'right', 'left', 'org', 'list', 'manual', 'family']
 const BRANCH_LAYOUTS: readonly BranchLayout[] = ['right', 'left', 'org', 'list']
 const THEMES: readonly ThemeId[] = ['classic', 'vivid', 'ocean', 'forest', 'sunset', 'mono', 'night']
 const SHAPES = ['rounded', 'pill', 'rectangle', 'line', 'none'] as const
@@ -105,6 +107,20 @@ function sanitizeStyle(v: unknown): NodeStyle | undefined {
   return Object.keys(s).length ? s : undefined
 }
 
+function sanitizePerson(v: unknown): PersonDetails | undefined {
+  if (!isObj(v)) return undefined
+  const p: PersonDetails = {}
+  for (const k of ['birthYear', 'deathYear'] as const) {
+    const y = v[k]
+    if (isNum(y) && Number.isInteger(y) && y >= 1 && y <= 9999) p[k] = y
+  }
+  for (const k of ['maidenName', 'birthPlace', 'deathPlace'] as const) {
+    const t = v[k]
+    if (typeof t === 'string' && t.trim()) p[k] = t
+  }
+  return Object.keys(p).length ? p : undefined
+}
+
 /* ------------------------------------------------------------------ */
 /* Migrations                                                          */
 /* ------------------------------------------------------------------ */
@@ -171,6 +187,10 @@ function sanitizeNode(id: string, v: Raw): MindMapNode {
   if (typeof v.notes === 'string' && v.notes.trim()) n.notes = v.notes
   const link = sanitizeUrl(v.link)
   if (link) n.link = link
+  const person = sanitizePerson(v.person)
+  if (person) n.person = person
+  if (v.relation === 'spouse') n.relation = 'spouse'
+  if (typeof v.coParentId === 'string' || v.coParentId === null) n.coParentId = v.coParentId
   if (Array.isArray(v.media) && v.media.length) n.media = v.media.filter(isObj).map((m) => ({ ...(m as object) })) as MindMapNode['media']
   if (isObj(v.ext)) n.ext = v.ext
   return n
@@ -266,6 +286,8 @@ export function repairTree(input: Record<string, MindMapNode>, preferredRoot: st
     warnings.push('A circular reference was found; the topic was detached as a floating topic.')
     visit(id)
   }
+
+  repairFamily(nodes)
 
   // --- order ----------------------------------------------------------------
   for (const n of Object.values(nodes)) n.children.forEach((c, i) => (nodes[c]!.order = i))
@@ -423,6 +445,8 @@ export function checkInvariants(map: Pick<MindMap, 'rootId' | 'nodes' | 'connect
       return
     }
     if (n.parentId !== parent) problems.push(`parent mismatch at ${id}`)
+    if (n.relation === 'spouse' && (parent === null || nodes[parent]?.relation === 'spouse' || n.children.length)) problems.push(`misplaced spouse ${id}`)
+    if (n.coParentId && (nodes[n.coParentId]?.relation !== 'spouse' || nodes[n.coParentId]?.parentId !== parent)) problems.push(`other parent of ${id} is not a spouse of its parent`)
     n.children.forEach((c, i) => {
       if (nodes[c] && nodes[c]!.order !== i) problems.push(`order mismatch at ${c}`)
       walk(c, id)

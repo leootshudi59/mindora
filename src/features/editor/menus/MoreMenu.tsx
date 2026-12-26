@@ -2,7 +2,7 @@ import { ChevronsDownUp, ChevronsUpDown, Clipboard, Crosshair, Focus, Layers, Li
 import { MenuItem, MenuLabel, MenuList, MenuSeparator } from '@/components/Menu'
 import { useEditorStore } from '@/store/editorStore'
 import { useUiStore } from '@/store/uiStore'
-import { descendantsOf } from '@/utils/tree'
+import { hasOffspring, offspringOf, personLabel } from '../model/family'
 
 /** Row of "show N levels" buttons — also used by the map menu. */
 export function LevelsRow({ onDone }: { onDone?: () => void }) {
@@ -13,7 +13,7 @@ export function LevelsRow({ onDone }: { onDone?: () => void }) {
     let d = 0
     const walk = (id: string, depth: number) => {
       d = Math.max(d, depth)
-      for (const c of m.nodes[id]?.children ?? []) walk(c, depth + 1)
+      for (const c of offspringOf(m.nodes, id)) walk(c, depth + 1)
     }
     walk(m.rootId, 0)
     return d
@@ -63,13 +63,13 @@ export function MoreMenu({ onDone }: { onDone: () => void }) {
     onDone()
     fn()
   }
-  const hasKids = node.children.length > 0
+  const hasKids = hasOffspring(nodes, id)
   const boundary = s.map.boundaries.find((b) => b.nodeIds.includes(id))
   const copyText = async () => {
     const lines: string[] = []
     const walk = (nid: string, d: number) => {
       const n = nodes[nid]!
-      lines.push(`${'  '.repeat(d)}- ${n.text}`)
+      lines.push(`${'  '.repeat(d)}- ${personLabel(n)}`)
       n.children.forEach((c) => walk(c, d + 1))
     }
     walk(id, 0)
@@ -92,7 +92,7 @@ export function MoreMenu({ onDone }: { onDone: () => void }) {
       </MenuLabel>
       <LevelsRow onDone={onDone} />
       <MenuItem icon={<ChevronsDownUp size={18} />} label="Collapse all children" disabled={!hasKids} onClick={run(() => s.collapseBranch(id, true))} />
-      <MenuItem icon={<ChevronsUpDown size={18} />} label="Expand all children" disabled={!descendantsOf(nodes, id).length} onClick={run(() => s.collapseBranch(id, false))} />
+      <MenuItem icon={<ChevronsUpDown size={18} />} label="Expand all children" disabled={!hasKids} onClick={run(() => s.collapseBranch(id, false))} />
       <MenuSeparator />
       <MenuItem icon={<Clipboard size={18} />} label="Copy branch as text" onClick={run(() => void copyText())} />
       <MenuItem icon={<RotateCcw size={18} />} label="Reset style" onClick={run(() => s.resetStyle(id))} />

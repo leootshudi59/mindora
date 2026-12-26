@@ -3,10 +3,12 @@ import { ChevronRight } from 'lucide-react'
 import { useEditorStore } from '@/store/editorStore'
 import { cn } from '@/utils/cn'
 import { layoutFor } from './engine/layoutCache'
+import { hasOffspring, isSpouse, personLines } from './model/family'
 import { useFontsEpoch } from '@/hooks/useFontsEpoch'
 
 function Row({ id, depth, color }: { id: string; depth: number; color: string }) {
   const node = useEditorStore((s) => s.map?.nodes[id])
+  const hasKids = useEditorStore((s) => !!s.map && hasOffspring(s.map.nodes, id))
   const isEditing = useEditorStore((s) => s.editing?.id === id)
   const draft = useEditorStore((s) => (s.editing?.id === id ? s.editing.draft : ''))
   const selected = useEditorStore((s) => s.selectedId === id)
@@ -18,8 +20,9 @@ function Row({ id, depth, color }: { id: string; depth: number; color: string })
   }, [isEditing])
 
   if (!node) return null
-  const isRoot = depth === 0
-  const hasKids = node.children.length > 0
+  const spouse = isSpouse(node)
+  const isRoot = depth === 0 && !spouse
+  const facts = personLines(node.person).join(' · ')
   const focusSibling = (dir: 1 | -1) => {
     const inputs = Array.from(document.querySelectorAll<HTMLInputElement>('[data-outline-id]'))
     inputs[inputs.indexOf(ref.current!) + dir]?.focus()
@@ -37,7 +40,13 @@ function Row({ id, depth, color }: { id: string; depth: number; color: string })
       >
         {hasKids ? <ChevronRight size={16} className={cn('transition-transform duration-[120ms]', !node.collapsed && 'rotate-90')} /> : <span className="size-1.5 rounded-full" style={{ background: color }} />}
       </button>
-      <span className="size-2.5 shrink-0 rounded-full" style={{ background: color }} aria-hidden="true" />
+      {spouse ? (
+        <span className="shrink-0 text-sm leading-none text-ink-3" title="Spouse">
+          ⚭
+        </span>
+      ) : (
+        <span className="size-2.5 shrink-0 rounded-full" style={{ background: color }} aria-hidden="true" />
+      )}
       <input
         ref={ref}
         data-outline-id={id}
@@ -85,6 +94,7 @@ function Row({ id, depth, color }: { id: string; depth: number; color: string })
           }
         }}
       />
+      {facts && <span className="max-w-[45%] shrink-0 truncate text-xs text-ink-3">{facts}</span>}
     </div>
   )
 }

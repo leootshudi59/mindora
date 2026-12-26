@@ -18,7 +18,8 @@ npm install
 npm run dev          # http://localhost:5173
 ```
 
-Open `/map/demo-product-launch` for the demo map. Create your own from **New → Mind map** (blank or from a template).
+Open `/map/demo-product-launch` for the demo map. Create your own from **New → Mind map** (blank or from a template)
+or **New → Family tree**.
 
 | Script | What it does |
 | --- | --- |
@@ -40,7 +41,7 @@ End-to-end tests need a Chromium: run `npx playwright install chromium` once, or
 Home, Recents, Favorites, **Mind maps** (nested folders), Trash. Grid or list view, sorting, search, favourites, rename,
 duplicate, move (maps **and** folders), trash / restore / delete permanently. Tick the checkbox of a card (or press
 `Ctrl/⌘ + A`, `Shift`-click for a range) to act on several maps at once: move, favourite, duplicate, export, trash.
-Four **templates** — brainstorming, project plan, note-taking, organisation chart — are one click away on Home and in
+Five **templates** — brainstorming, project plan, note-taking, organisation chart, family tree — are one click away on Home and in
 the *New mind map* dialog. **Saved on this device** (bottom of the sidebar) opens *Your data*: full backup, restore and import.
 
 ### Editor
@@ -56,8 +57,13 @@ the *New mind map* dialog. **Saved on this device** (bottom of the sidebar) open
 - **Boundaries** around branches (*Actions → Add boundary*), **notes** (`Alt + N`), **hyperlinks** (`Ctrl/⌘ + K`), icons and emojis.
 - **Style** (floating toolbar): shape, fill, text colour, border colour and width, branch colour, connection colour /
   thickness / shape / dashes, font size, bold, italic, reset. Seven themes in the top-left *Themes* button.
+- **Family trees** (*New → Family tree*): one row per generation, couples side by side, children hanging from the marriage line
+  of their two parents. **Click a person** to open their details: name, maiden name (*née …*), year and place of birth, year and
+  place of death — all optional, shown in the box as you type. The same panel adds a spouse, a child or a parent and says who
+  the *other parent* is after a remarriage. Deleting a spouse never deletes the children. The kind of project is chosen at
+  creation: a family tree has a single layout and can't be turned into another kind of map (or the reverse).
 - **Views**: Map View ⇄ Outline View (an editable indented list, live-synchronised), Focus Mode, Presentation Mode, search
-  (topics **and** notes), *Show levels* (1, 2, 3… all).
+  (topics, notes **and** the details of a person), *Show levels* (1, 2, 3… all).
 - **History**: unlimited undo / redo; continuous operations (typing, font-size steps, nudging…) merge into one step.
   *Save a version* stores a named, restorable version of the map; automatic versions are kept too.
 
@@ -113,7 +119,7 @@ src/
   features/
     editor/
       model/         pure logic: operations, clipboard, history, validation & migration
-      engine/        layout (6 layouts), edges / connections / boundaries, drag-and-drop targets, caches
+      engine/        layout (6 layouts + family tree), edges / connections / boundaries, drag-and-drop targets, caches
       …              Canvas, MapView, NodeView, menus, toolbars, dialogs
     library/         cards, rows, folders, bulk bar, dialogs (move, new, your data)
     export/          exporters (graphic + text), importers, FreeMind, PDF writer
@@ -131,9 +137,14 @@ no gradients, no glassmorphism. Step 2 added behaviour, not a new look — see t
 
 ### Data model (`src/types/mindmap.ts`)
 `MindMap` (with `schemaVersion`) holds `nodes` (`MindMapNode`: id, `parentId`, sibling `order`, text, `children`,
-`collapsed`, `side`, `layoutMode` auto | manual, `position`, branch `layout`, `style`, `branchColor`, icon, `notes`, `link`),
+`collapsed`, `side`, `layoutMode` auto | manual, `position`, branch `layout`, `style`, `branchColor`, icon, `notes`, `link`; in family trees `person`, `relation`, `coParentId`),
 `connections` (`MindMapConnection`), `boundaries`, `viewport`, theme and layout. Also `MindMapFolder`, `MindMapRevision`,
 `MindMapTheme`, `NodeStyle`. The central topic is the root; floating topics are extra top-level topics.
+
+**Family trees** (`layout: 'family'`, rules in `model/family.ts`): a spouse is a topic attached to its partner with
+`relation: 'spouse'`; children always hang from the partner and name their other parent with `coParentId`. A person has one line of
+ancestry in the tree: the parents of someone who married in can't be drawn (use a separate, unrelated person). These fields are
+optional, so older files are unchanged and the schema version stays 2.
 
 **Versioned and extensible**: `parseMap` migrates any older record step by step (`migrations` table) and repairs structural
 damage; data from a *newer* version is refused rather than corrupted. `ext` bags on maps and topics, and the reserved
@@ -148,9 +159,9 @@ theme, layout, positions, folders and favourites are persisted; UI preferences (
 
 ## Quality
 
-- **97 unit tests** (Vitest): data model, migration & repair, operations, clipboard, history, layouts (no overlap in all six),
+- **118 unit tests** (Vitest): data model, family trees, migration & repair, operations, clipboard, history, layouts (no overlap in all six),
   drop targets, connections, exports, FreeMind round trip, PDF structure, database migration, backup / restore.
-- **73 end-to-end tests** (Playwright): creating maps and branches, editing, deleting, drag-and-drop, shortcuts (Windows and
+- **80 end-to-end tests** (Playwright): creating maps and branches, family trees, editing, deleting, drag-and-drop, shortcuts (Windows and
   macOS conventions), undo / redo, reload persistence, duplication, import / export of every format, backup / restore,
   touch (pan, pinch), storage errors, dozens of maps, huge maps, no paywall.
 - **No visual regression**: `npm run visual` compares 23 screens (desktop, tablet, phone) with the step-1 references —

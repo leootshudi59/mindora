@@ -8,6 +8,7 @@ import type {
   MindMapLayout,
   MindMapRevision,
   NodeIcon,
+  PersonDetails,
   Point,
   ThemeId,
   ViewMode,
@@ -17,6 +18,7 @@ import { ensureSeeded, mapRepository, revisionRepository } from '@/services/mapR
 import { layoutFor } from '@/features/editor/engine/layoutCache'
 import type { DropTarget } from '@/features/editor/engine/dnd'
 import type { LayoutResult } from '@/features/editor/engine/layout'
+import { hasOffspring, isFamily, offspringOf, otherParentOf, partnerOf, personLines } from '@/features/editor/model/family'
 import * as ops from '@/features/editor/model/operations'
 import { extractClip, pasteClip, rememberClip, resolvePaste, type ClipPayload } from '@/features/editor/model/clipboard'
 import {
@@ -41,14 +43,15 @@ export interface Camera {
 }
 
 /** The undoable part of a map. */
-type Snapshot = Pick<MindMapContent, 'title' | 'themeId' | 'layout' | 'nodes' | 'connections' | 'boundaries'>
+/** `rootId` is part of it: adding a parent above the oldest person of a family tree moves the root. */
+type Snapshot = Pick<MindMapContent, 'title' | 'themeId' | 'layout' | 'rootId' | 'nodes' | 'connections' | 'boundaries'>
 
 export type TimelineEntry = History<Snapshot>['entries'][number]
 
 export const ZOOM_MIN = 0.1
 export const ZOOM_MAX = 4
 
-const snapOf = (m: MindMap): Snapshot => ({ title: m.title, themeId: m.themeId, layout: m.layout, nodes: m.nodes, connections: m.connections, boundaries: m.boundaries })
+const snapOf = (m: MindMap): Snapshot => ({ title: m.title, themeId: m.themeId, layout: m.layout, rootId: m.rootId, nodes: m.nodes, connections: m.connections, boundaries: m.boundaries })
 const clampZoom = (k: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, k))
 
 /** Transient state while a branch is being dragged (not part of the history). */
@@ -102,6 +105,10 @@ interface EditorState {
   notesFor: string | null
   linkFor: string | null
   versionsOpen: boolean
+  /** Family tree: the panel of the selected person is shown (clicking a person opens it, its × closes it). */
+  personOpen: boolean
+  /** Family tree: person whose name field should take the focus (just added from the panel). */
+  personFocus: string | null
 
   load: (id: string) => Promise<void>
   unload: () => void
@@ -126,7 +133,8 @@ interface EditorState {
   selectBoundary: (id: string | null) => void
   startEdit: (id?: string | null, isNew?: boolean) => void
   setDraft: (text: string) => void
-  commitEdit: () => void
+  /** `keepEmpty`: keep a new person without a name (the user moved on to their details). */
+  commitEdit: (opts?: { keepEmpty?: boolean }) => void
   cancelEdit: () => void
 
   addChild: (parentId?: string | null) => void
@@ -159,6 +167,13 @@ interface EditorState {
   setIcon: (icon: NodeIcon | null, id?: string | null) => void
   setNotes: (id: string, notes: string) => void
   setLink: (id: string, url: string) => boolean
+  /** Family tree: adds a relative of a person and selects them. */
+  addRelative: (relation: 'spouse' | 'child' | 'parent', id?: string | null) => void
+  /** Family tree: edits a person. `session` groups everything typed in one visit of a field into one undo step. */
+  updatePerson: (id: string, patch: Partial<PersonDetails> & { name?: string }, session: string) => void
+  setOtherParent: (childId: string, coParentId: string | null) => void
+  setPersonOpen: (open: boolean) => void
+  clearPersonFocus: () => void
   setTheme: (id: ThemeId) => void
   setLayout: (layout: MindMapLayout) => void
   setBranchLayout: (layout: BranchLayout | undefined, id?: string | null) => void
@@ -199,15 +214,19 @@ interface EditorState {
   patchMeta: (patch: Partial<Pick<MindMap, 'favorite' | 'trashedAt'>>) => void
 }
 
-/** Topics matching a query in their text or notes, in document order. */
+/** Topics matching a query in their text, notes or (family trees) personal details, in document order. */
 export function searchMatches(map: MindMap | null, query: string): string[] {
   const q = query.trim().toLowerCase()
   if (!map || !q) return []
   return dfsOrder(map.nodes, map.rootId).filter((id) => {
     const n = map.nodes[id]!
-    return n.text.toLowerCase().includes(q) || (n.notes?.toLowerCase().includes(q) ?? false)
+    return n.text.toLowerCase().includes(q) || (n.notes?.toLowerCase().includes(q) ?? false) || personLines(n.person).some((l) => l.toLowerCase().includes(q))
   })
 }
+
+/** Width taken by the person panel (with its margin), and the canvas width from which the whole tree can fit beside it. */
+const PERSON_PANEL_W = 312
+export const PERSON_PANEL_MIN_CANVAS = 1000
 
 const EMPTY_HISTORY: History<Snapshot> = { entries: [], cursor: 0 }
 
@@ -361,6 +380,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
     notesFor: null,
     linkFor: null,
     versionsOpen: false,
+    personOpen: true,
+    personFocus: null,
 
     load: async (id) => {
       const seq = ++loadSeq
@@ -397,6 +418,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
         notesFor: null,
         linkFor: null,
         versionsOpen: false,
+        personOpen: true,
+        personFocus: null,
         pendingView: map.viewport ?? 'fit',
       })
     },
@@ -434,7 +457,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       get().setCamera({ k: kk, x: cx - wx * kk, y: cy - wy * kk }, true)
     },
     fit: (animate = true) => {
-      const { map, canvas } = get()
+      const { map, canvas, personOpen, selectedIds } = get()
       if (!map || !canvas.w) return
       const { bounds } = layoutFor(map)
       const bw = Math.max(1, bounds.maxX - bounds.minX)
@@ -443,10 +466,12 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const padX = small ? 24 : 96
       const padTop = small ? 112 : 96
       const padBottom = small ? 88 : 96
-      const k = clampZoom(Math.min((canvas.w - padX * 2) / bw, (canvas.h - padTop - padBottom) / bh, 1.25))
+      // family tree: stay clear of the open person panel
+      const padRight = isFamily(map) && personOpen && selectedIds.length === 1 && canvas.w >= PERSON_PANEL_MIN_CANVAS ? PERSON_PANEL_W + 36 : padX
+      const k = clampZoom(Math.min((canvas.w - padX - padRight) / bw, (canvas.h - padTop - padBottom) / bh, 1.25))
       const cx = (bounds.minX + bounds.maxX) / 2
       const cy = (bounds.minY + bounds.maxY) / 2
-      get().setCamera({ k, x: canvas.w / 2 - cx * k, y: padTop + (canvas.h - padTop - padBottom) / 2 - cy * k }, animate)
+      get().setCamera({ k, x: padX + (canvas.w - padX - padRight) / 2 - cx * k, y: padTop + (canvas.h - padTop - padBottom) / 2 - cy * k }, animate)
       set({ pendingView: null })
     },
     centerOn: (id, animate = true, k) => centerOnItem(id, animate, k),
@@ -474,7 +499,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     select: (id) => {
       const { editing } = get()
       if (editing && editing.id !== id) get().commitEdit()
-      set(id ? selection([id], id) : selection([], null))
+      set({ ...(id ? selection([id], id) : selection([], null)), personOpen: true })
     },
     toggleSelect: (id) => {
       const { selectedIds, map } = get()
@@ -525,7 +550,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const e = get().editing
       if (e) set({ editing: { ...e, draft: text } })
     },
-    commitEdit: () => {
+    commitEdit: (opts = {}) => {
       const { editing, map, history } = get()
       if (!editing || !map) return
       const node = map.nodes[editing.id]
@@ -533,7 +558,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       if (!node) return
       const text = editing.draft.replace(/\s+$/g, '')
       if (editing.isNew) {
-        if (!text) {
+        if (!text && !opts.keepEmpty) {
           discardLast() // an empty new topic is discarded
           return
         }
@@ -637,10 +662,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const d = doc()
       if (!d) return
       const moving = topLevelIds(d.nodes, ids.filter((id) => id !== d.rootId))
-      const next = ops.moveNodes(d, moving, { parentId: drop.parentId, index: drop.index, side: drop.side })
+      const next = ops.moveNodes(d, moving, { parentId: drop.parentId, index: drop.index, side: drop.side, ...('coParentId' in drop ? { coParentId: drop.coParentId } : {}) })
       if (!next) return
       // no history entry when the topics ended up exactly where they were
-      const changed = moving.some((id) => d.nodes[id]!.parentId !== next.nodes[id]!.parentId || d.nodes[id]!.order !== next.nodes[id]!.order || d.nodes[id]!.side !== next.nodes[id]!.side || d.nodes[id]!.layoutMode !== next.nodes[id]!.layoutMode)
+      const changed = moving.some((id) => d.nodes[id]!.coParentId !== next.nodes[id]!.coParentId || d.nodes[id]!.parentId !== next.nodes[id]!.parentId || d.nodes[id]!.order !== next.nodes[id]!.order || d.nodes[id]!.side !== next.nodes[id]!.side || d.nodes[id]!.layoutMode !== next.nodes[id]!.layoutMode)
       if (!changed) return
       commit('Move topic', { nodes: next.nodes }, selection(moving))
     },
@@ -687,7 +712,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const { map } = get()
       const nid = target(id)
       const node = nid ? map?.nodes[nid] : undefined
-      if (!map || !nid || !node || !node.children.length) return
+      if (!map || !nid || !node || !hasOffspring(map.nodes, nid)) return
       commit(node.collapsed ? 'Expand branch' : 'Collapse branch', { nodes: ops.patchNode(map.nodes, nid, { collapsed: !node.collapsed }) })
     },
     collapseBranch: (id, collapsed) => {
@@ -779,6 +804,36 @@ export const useEditorStore = create<EditorState>((set, get) => {
       commit(url.trim() ? 'Set link' : 'Remove link', { nodes })
       return true
     },
+    addRelative: (relation, id) => {
+      const d = doc()
+      const nid = target(id)
+      if (!d || !nid || !d.nodes[nid]) return
+      get().commitEdit({ keepEmpty: true })
+      const cur = doc()!
+      const added = (label: string, id: string, patch: Partial<Snapshot>) => commit(label, patch, { ...selection([id], id), personOpen: true, personFocus: id })
+      if (relation === 'parent') {
+        const res = ops.addParent(cur, nid)
+        if (res) added('Add parent', res.id, { nodes: res.doc.nodes, rootId: res.doc.rootId })
+      } else {
+        const res = relation === 'spouse' ? ops.addSpouse(cur.nodes, nid) : ops.addChild(cur.nodes, nid)
+        added(relation === 'spouse' ? 'Add spouse' : 'Add child', res.id, { nodes: res.nodes })
+      }
+    },
+    updatePerson: (id, { name, ...details }, session) => {
+      const { map } = get()
+      if (!map?.nodes[id]) return
+      let nodes = name === undefined ? map.nodes : ops.patchNode(map.nodes, id, { text: name })
+      if (Object.keys(details).length) nodes = ops.setPerson(nodes, id, details)
+      commit('Edit person', { nodes }, {}, { key: `person:${id}:${session}`, mergeWindow: Infinity })
+    },
+    setOtherParent: (childId, coParentId) => {
+      const { map } = get()
+      if (!map) return
+      const nodes = ops.setOtherParent(map.nodes, childId, coParentId)
+      if (nodes !== map.nodes) commit('Change parents', { nodes })
+    },
+    setPersonOpen: (open) => set({ personOpen: open }),
+    clearPersonFocus: () => set({ personFocus: null }),
     setTheme: (id) => {
       const { map } = get()
       if (map && map.themeId !== id) commit('Change theme', { themeId: id })
@@ -837,6 +892,23 @@ export const useEditorStore = create<EditorState>((set, get) => {
           const i = layout.order.indexOf(cur.id)
           if (go(layout.order[i + (dir === 'down' ? 1 : -1)])) return
         }
+      }
+
+      if (isFamily(map)) {
+        const person = partnerOf(map.nodes, cur.id)
+        if (dir === 'up' && go(map.nodes[person]!.parentId)) return
+        if (dir === 'down') {
+          const kids = offspringOf(map.nodes, person).filter((c) => layout.items[c])
+          const own = cur.side === 'spouse' ? kids.filter((c) => otherParentOf(map.nodes, c) === cur.id) : kids
+          if (go(own[Math.floor((own.length - 1) / 2)])) return
+        }
+        if (dir === 'left' || dir === 'right') {
+          // the neighbour in the same generation, spouses included
+          const row = layout.order.filter((o) => layout.items[o]!.treeRoot === cur.treeRoot && layout.items[o]!.depth === cur.depth).sort((a, b) => layout.items[a]!.x - layout.items[b]!.x)
+          if (go(row[row.indexOf(cur.id) + (dir === 'right' ? 1 : -1)])) return
+        }
+        go(nearestInDirection(layout, cur.id, dir))
+        return
       }
 
       const middle = (ids: string[]) => ids[Math.floor((ids.length - 1) / 2)]
@@ -996,7 +1068,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       // safety net: keep what is there now before replacing it
       await revisionRepository.create(map, 'auto', 'Before restoring a version').catch(() => undefined)
       const s = rev.snapshot
-      commit('Restore version', { title: s.title, themeId: s.themeId, layout: s.layout, nodes: s.nodes, connections: s.connections, boundaries: s.boundaries }, { ...selection([], null), editing: null })
+      commit('Restore version', { title: s.title, themeId: s.themeId, layout: s.layout, rootId: s.rootId, nodes: s.nodes, connections: s.connections, boundaries: s.boundaries }, { ...selection([], null), editing: null })
       requestAnimationFrame(() => get().fit(true))
     },
 

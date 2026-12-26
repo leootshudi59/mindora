@@ -11,6 +11,7 @@ import { FloatingToolbar } from '@/features/editor/FloatingToolbar'
 import { MapView } from '@/features/editor/MapView'
 import { OutlineView } from '@/features/editor/OutlineView'
 import { BoundaryToolbar, ConnectHint, ConnectionToolbar } from '@/features/editor/ObjectToolbars'
+import { PersonPanel } from '@/features/editor/PersonPanel'
 import { PresentationBar } from '@/features/editor/PresentationBar'
 import { SaveIndicator } from '@/features/editor/controls/SaveIndicator'
 import { LinkDialog } from '@/features/editor/dialogs/LinkDialog'
@@ -103,6 +104,7 @@ export default function EditorPage() {
                   <ConnectionToolbar />
                   <BoundaryToolbar />
                   <ConnectHint />
+                  <PersonPanel />
                 </>
               )}
               <SaveIndicator />

@@ -1,5 +1,6 @@
 import type { MindMap, MindMapNode } from '@/types'
 import { SCHEMA_VERSION } from '@/types'
+import { personLabel } from '@/features/editor/model/family'
 import { floatingIds } from '@/utils/tree'
 
 /**
@@ -33,7 +34,7 @@ const oneLine = (s: string) => s.replace(/\s*\n+\s*/g, ' ').trim()
 
 export function toText(map: MindMap): string {
   const lines: string[] = []
-  walkAll(map, (n, d) => lines.push(`${'  '.repeat(d)}${d ? '- ' : ''}${oneLine(n.text)}`))
+  walkAll(map, (n, d) => lines.push(`${'  '.repeat(d)}${d ? '- ' : ''}${oneLine(personLabel(n))}`))
   return lines.join('\n') + '\n'
 }
 
@@ -43,7 +44,7 @@ const mdEscape = (s: string) => s.replace(/([\\`*_[\]<>])/g, '\\$1')
 export function toMarkdown(map: MindMap): string {
   const out: string[] = []
   const label = (n: MindMapNode) => {
-    const t = mdEscape(oneLine(n.text)) || '(empty)'
+    const t = mdEscape(oneLine(personLabel(n))) || '(empty)'
     const withIcon = n.icon?.kind === 'emoji' ? `${n.icon.value} ${t}` : t
     return n.link ? `[${withIcon}](${n.link})` : withIcon
   }
@@ -71,7 +72,7 @@ export function toMarkdown(map: MindMap): string {
     for (const c of map.connections) {
       const a = map.nodes[c.fromId]
       const b = map.nodes[c.toId]
-      if (a && b) out.push(`- ${mdEscape(oneLine(a.text))} → ${mdEscape(oneLine(b.text))}${c.label ? ` (${mdEscape(c.label)})` : ''}`)
+      if (a && b) out.push(`- ${mdEscape(oneLine(personLabel(a)))} → ${mdEscape(oneLine(personLabel(b)))}${c.label ? ` (${mdEscape(c.label)})` : ''}`)
     }
   }
   return out.join('\n') + '\n'
@@ -93,10 +94,10 @@ export function toMermaid(map: MindMap): string {
   let i = 0
   const id = () => `n${++i}`
   const root = map.nodes[map.rootId]!
-  lines.push(`  ${id()}(("${mermaidText(root.text)}"))`)
+  lines.push(`  ${id()}(("${mermaidText(personLabel(root))}"))`)
   const walk = (nid: string, depth: number) => {
     const n = map.nodes[nid]!
-    lines.push(`${'  '.repeat(depth + 1)}${id()}["${mermaidText(n.text)}"]`)
+    lines.push(`${'  '.repeat(depth + 1)}${id()}["${mermaidText(personLabel(n))}"]`)
     for (const c of n.children) walk(c, depth + 1)
   }
   for (const c of root.children) walk(c, 1)
@@ -105,13 +106,13 @@ export function toMermaid(map: MindMap): string {
     lines.push(`    ${id()}["Floating topics"]`)
     for (const f of floating) walk(f, 2)
   }
-  const out = ['# ' + mdEscape(oneLine(root.text)), '', '```mermaid', ...lines, '```', '']
+  const out = ['# ' + mdEscape(oneLine(personLabel(root))), '', '```mermaid', ...lines, '```', '']
   if (map.connections.length) {
     out.push('## Connections', '')
     for (const c of map.connections) {
       const a = map.nodes[c.fromId]
       const b = map.nodes[c.toId]
-      if (a && b) out.push(`- ${mdEscape(oneLine(a.text))} → ${mdEscape(oneLine(b.text))}${c.label ? ` (${mdEscape(c.label)})` : ''}`)
+      if (a && b) out.push(`- ${mdEscape(oneLine(personLabel(a)))} → ${mdEscape(oneLine(personLabel(b)))}${c.label ? ` (${mdEscape(c.label)})` : ''}`)
     }
     out.push('')
   }
@@ -145,7 +146,7 @@ export function toFreemind(map: MindMap): string {
   const node = (id: string, depth: number, side?: 'left' | 'right'): string => {
     const n = map.nodes[id]!
     const ind = '  '.repeat(depth + 1)
-    const text = (n.icon?.kind === 'emoji' ? `${n.icon.value} ` : '') + n.text
+    const text = (n.icon?.kind === 'emoji' ? `${n.icon.value} ` : '') + personLabel(n)
     const a: string[] = [`ID="ID_${xmlAttr(id)}"`, `TEXT="${xmlAttr(text)}"`]
     if (n.collapsed) a.push('FOLDED="true"')
     const pos = depth === 1 ? (n.side ?? side) : undefined
@@ -167,7 +168,7 @@ export function toFreemind(map: MindMap): string {
   const firstLevel = [...rootNode.children, ...floatingIds(map.nodes, map.rootId)]
   const half = Math.ceil(firstLevel.length / 2)
   // attach the floating topics (and keep the original side) as first-level children of a synthetic root body
-  const rootAttrs = `ID="ID_${xmlAttr(map.rootId)}" TEXT="${xmlAttr((rootNode.icon?.kind === 'emoji' ? `${rootNode.icon.value} ` : '') + rootNode.text)}"${rootNode.style?.fill ? ` BACKGROUND_COLOR="${xmlAttr(rootNode.style.fill)}"` : ''}${rootNode.style?.color ? ` COLOR="${xmlAttr(rootNode.style.color)}"` : ''}`
+  const rootAttrs = `ID="ID_${xmlAttr(map.rootId)}" TEXT="${xmlAttr((rootNode.icon?.kind === 'emoji' ? `${rootNode.icon.value} ` : '') + personLabel(rootNode))}"${rootNode.style?.fill ? ` BACKGROUND_COLOR="${xmlAttr(rootNode.style.fill)}"` : ''}${rootNode.style?.color ? ` COLOR="${xmlAttr(rootNode.style.color)}"` : ''}`
   const rootInner: string[] = []
   if (rootNode.notes) rootInner.push(`    <richcontent TYPE="NOTE"><html><head></head><body>${rootNode.notes.split(/\r?\n/).map((l) => `<p>${xmlText(l)}</p>`).join('')}</body></html></richcontent>`)
   for (const attrs of outConnections.get(map.rootId) ?? []) rootInner.push(`    <arrowlink ${attrs}/>`)

@@ -1,6 +1,7 @@
 import { memo, useMemo } from 'react'
 import { useEditorStore, searchMatches } from '@/store/editorStore'
 import { ancestorsOf, descendantsOf } from '@/utils/tree'
+import { partnerOf, spousesOf } from './model/family'
 import { applyDrag } from './engine/applyDrag'
 import { draggedItemIds } from './engine/dnd'
 import { edgesFor } from './engine/edgeCache'
@@ -148,7 +149,10 @@ export function MapView() {
 
   const focusSet = useMemo(() => {
     if (!map || !focusMode || !selectedId || !map.nodes[selectedId]) return null
-    return new Set([selectedId, ...ancestorsOf(map.nodes, selectedId), ...descendantsOf(map.nodes, selectedId)])
+    // in a family tree: the whole couple, its descendants, and both parents at every generation above
+    const base = partnerOf(map.nodes, selectedId)
+    const up = ancestorsOf(map.nodes, base)
+    return new Set([base, ...up, ...up.flatMap((a) => spousesOf(map.nodes, a)), ...descendantsOf(map.nodes, base)])
   }, [map, focusMode, selectedId])
 
   const revealed = useMemo(() => (presenting && target ? new Set(target.order.slice(0, presentIndex + 1)) : null), [presenting, target, presentIndex])

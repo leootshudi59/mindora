@@ -265,3 +265,12 @@
   font-size: var(--mm-text-sm); font-weight: 600; color: var(--mm-ink);
 }
 }
+
+@layer components {
+/* ---- Family tree: a person = a name, then smaller lines for the facts ---- */
+.mm-node__body[data-person='true'] { justify-content: center; }
+.mm-node__person { display: flex; flex-direction: column; flex: 1; min-width: 0; text-align: center; }
+.mm-node__person .mm-node__input { flex: none; width: 100%; text-align: center; }
+.mm-node__text[data-unnamed='true'] { opacity: 0.5; }
+.mm-node__facts { font-size: 12px; font-weight: 500; font-style: normal; line-height: 16px; opacity: 0.72; pointer-events: none; }
+}

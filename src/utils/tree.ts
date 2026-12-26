@@ -140,11 +140,14 @@ export function cloneSubtree(nodes: NodeMap, id: string, newParentId: string | n
     if (src.position) node.position = { ...src.position }
     if (src.style) node.style = { ...src.style, ...(src.style.line ? { line: { ...src.style.line } } : {}) }
     if (src.icon) node.icon = { ...src.icon }
+    if (src.person) node.person = { ...src.person }
     out[newId] = node
     node.children = src.children.filter((c) => nodes[c]).map((c, i) => copy(c, newId, i))
     return newId
   }
   const rootId = copy(id, newParentId, 0)
+  // a copied child points to the copy of its other parent (or still to the original when only the child was copied)
+  for (const n of Object.values(out)) if (n.coParentId) n.coParentId = idMap.get(n.coParentId) ?? n.coParentId
   return { rootId, nodes: out, idMap }
 }
 

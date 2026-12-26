@@ -3,6 +3,7 @@ import type { MindMap, MindMapNode } from '@/types'
 import { computeLayout, INDICATOR_W, type LayoutItem } from '@/features/editor/engine/layout'
 import { computeBoundaries, computeConnections, computeEdges } from '@/features/editor/engine/paths'
 import { lucideIcons } from '@/features/editor/icons'
+import { nodeMetrics } from '@/styles/tokens'
 import { dfsOrder } from '@/utils/tree'
 import { buildPdf, pageSizeFor } from './pdf'
 import { toFreemind, toJson, toMarkdown, toMermaid, toText } from './formats'
@@ -164,8 +165,9 @@ function renderNode(it: LayoutItem, n: MindMapNode, icons: Record<string, string
     out.push(`<g transform="translate(${n2(x)} ${n2(it.y + it.h / 2 - 8)})">${icons[n.icon.value]}</g>`)
     x += 26
   }
+  if (it.details) out.push(renderPerson(it, x, n))
   const top = it.y + (it.h - it.lines.length * lh) / 2
-  it.lines.forEach((line, i) => {
+  if (!it.details) it.lines.forEach((line, i) => {
     if (!line) return
     out.push(
       `<text x="${n2(x)}" y="${n2(top + (i + 0.5) * lh)}" fill="${s.color}" font-size="${s.fontSize}" font-weight="${s.fontWeight}"${s.italic ? ' font-style="italic"' : ''} dominant-baseline="central">${esc(line)}</text>`,
@@ -181,12 +183,27 @@ function renderNode(it: LayoutItem, n: MindMapNode, icons: Record<string, string
   // collapsed branch: count badge
   if (it.collapsed) {
     const left = it.side === 'left'
-    const cx = left ? it.x - 18 : it.x + it.w + 18
-    const cy = isLine ? it.y + it.h : it.y + it.h / 2
+    const cx = it.details ? it.x + it.w / 2 : left ? it.x - 18 : it.x + it.w + 18
+    const cy = it.details ? it.y + it.h + 18 : isLine ? it.y + it.h : it.y + it.h / 2
     out.push(`<circle cx="${n2(cx)}" cy="${n2(cy)}" r="10" fill="#ffffff" stroke="${s.branchColor}" stroke-width="2"/>`)
     out.push(`<text x="${n2(cx)}" y="${n2(cy)}" text-anchor="middle" dominant-baseline="central" font-size="11" font-weight="700" fill="${s.branchColor}">${it.descendants}</text>`)
   }
   return out.join('')
+}
+
+/** A person of a family tree: the name, then the facts in smaller type, centred like in the editor. */
+function renderPerson(it: LayoutItem, left: number, n: MindMapNode): string {
+  const s = it.style
+  const { detailFont, detailLine, detailWeight } = nodeMetrics.person
+  const lh = s.fontSize * nodeMetrics.lineHeight
+  const right = it.x + it.w - s.padX - (n.link ? INDICATOR_W : 0) - (n.notes ? INDICATOR_W : 0)
+  const cx = n2((left + right) / 2)
+  const top = it.y + (it.h - it.lines.length * lh - it.details!.length * detailLine) / 2
+  const line = (t: string, y: number, attrs: string) => `<text x="${cx}" y="${n2(y)}" fill="${s.color}" text-anchor="middle" dominant-baseline="central" ${attrs}>${esc(t)}</text>`
+  return [
+    ...it.lines.map((l, i) => line(l, top + (i + 0.5) * lh, `font-size="${s.fontSize}" font-weight="${s.fontWeight}"${s.italic ? ' font-style="italic"' : ''}${n.text.trim() ? '' : ' opacity="0.5"'}`)),
+    ...it.details!.map((l, i) => line(l, top + it.lines.length * lh + (i + 0.5) * detailLine, `font-size="${detailFont}" font-weight="${detailWeight}" opacity="0.72"`)),
+  ].join('')
 }
 
 /** Largest bitmap we ask the browser for (longest side / total pixels). */
