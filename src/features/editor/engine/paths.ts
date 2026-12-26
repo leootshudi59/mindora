@@ -119,9 +119,11 @@ function computeFamilyEdge(child: LayoutItem, parent: LayoutItem): EdgeGeom {
     const p1: Pt = [right ? child.x : child.x + child.w, child.y + child.h / 2]
     return stroked(roundedPolyline([p0, p1], 0))
   }
-  const p0: Pt = [parent.x + child.descent.dx, parent.y + child.descent.dy]
-  const p3: Pt = [child.x + child.w / 2, child.y]
-  const bus = parent.y + child.descent.bus
+  // an attached parent is stored under its child, but the branch still runs from the parent down
+  const [from, to] = child.side === 'up' ? [child, parent] : [parent, child]
+  const p0: Pt = [from.x + child.descent.dx, from.y + child.descent.dy]
+  const p3: Pt = [to.x + to.w / 2, to.y]
+  const bus = from.y + child.descent.bus
   if (line.shape === 'straight') return stroked(roundedPolyline([p0, p3], 0))
   if (line.shape === 'curve') return stroked(`M${f(p0[0])},${f(p0[1])}C${f(p0[0])},${f(bus + 12)} ${f(p3[0])},${f(bus - 12)} ${f(p3[0])},${f(p3[1])}`)
   return stroked(roundedPolyline([p0, [p0[0], bus], [p3[0], bus], p3], 8))

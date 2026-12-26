@@ -172,8 +172,12 @@ export interface MindMapNode {
   link?: string
   /** Family tree: facts about the person. */
   person?: PersonDetails
-  /** Family tree: this person is the spouse of its parent topic (drawn beside it), not a child. Never has children. */
-  relation?: 'spouse'
+  /**
+   * Family tree: how this person relates to its parent topic, when it is not its child.
+   * - `spouse`: drawn beside it. Never has children of its own: they hang from the partner.
+   * - `parent`: drawn above it. Only on a spouse or on another `parent`, whose family comes from outside the main line.
+   */
+  relation?: 'spouse' | 'parent'
   /**
    * Family tree: the other parent of a child — the id of a spouse of its parent topic.
    * `null` = explicitly unknown; absent = the only spouse, if there is exactly one.

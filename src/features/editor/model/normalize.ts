@@ -16,7 +16,7 @@ import type {
 } from '@/types'
 import { SCHEMA_VERSION } from '@/types'
 import { uid } from '@/utils/id'
-import { repairFamily } from './family'
+import { attachedParentOf, bloodParentOf, repairFamily } from './family'
 
 /**
  * Validation, repair and migration of persisted / imported data.
@@ -190,7 +190,7 @@ function sanitizeNode(id: string, v: Raw): MindMapNode {
   if (link) n.link = link
   const person = sanitizePerson(v.person)
   if (person) n.person = person
-  if (v.relation === 'spouse') n.relation = 'spouse'
+  if (v.relation === 'spouse' || v.relation === 'parent') n.relation = v.relation
   if (typeof v.coParentId === 'string' || v.coParentId === null) n.coParentId = v.coParentId
   if (Array.isArray(v.media) && v.media.length) n.media = v.media.filter(isObj).map((m) => ({ ...(m as object) })) as MindMapNode['media']
   if (isObj(v.ext)) n.ext = v.ext
@@ -446,8 +446,9 @@ export function checkInvariants(map: Pick<MindMap, 'rootId' | 'nodes' | 'connect
       return
     }
     if (n.parentId !== parent) problems.push(`parent mismatch at ${id}`)
-    if (n.relation === 'spouse' && (parent === null || nodes[parent]?.relation === 'spouse' || n.children.length)) problems.push(`misplaced spouse ${id}`)
-    if (n.coParentId && (nodes[n.coParentId]?.relation !== 'spouse' || nodes[n.coParentId]?.parentId !== parent)) problems.push(`other parent of ${id} is not a spouse of its parent`)
+    if (n.relation === 'spouse' && (parent === null || nodes[parent]?.relation === 'spouse' || n.children.some((c) => c !== attachedParentOf(nodes, id)))) problems.push(`misplaced spouse ${id}`)
+    if (n.relation === 'parent' && (parent === null || !nodes[parent]?.relation || attachedParentOf(nodes, parent) !== id)) problems.push(`misplaced parent ${id}`)
+    if (n.coParentId && (nodes[n.coParentId]?.relation !== 'spouse' || nodes[n.coParentId]?.parentId !== bloodParentOf(nodes, id))) problems.push(`other parent of ${id} is not a spouse of its parent`)
     n.children.forEach((c, i) => {
       if (nodes[c] && nodes[c]!.order !== i) problems.push(`order mismatch at ${c}`)
       walk(c, id)

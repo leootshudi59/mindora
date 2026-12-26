@@ -36,7 +36,7 @@ export interface ResolvedStyle {
 }
 
 /** Where a topic sits relative to its parent (decides which side the incoming branch attaches to). */
-export type Side = 'left' | 'right' | 'down' | 'list' | 'center' | 'spouse'
+export type Side = 'left' | 'right' | 'down' | 'list' | 'center' | 'spouse' | 'up'
 /** Direction in which the children of a topic grow. */
 export type Dir = 'right' | 'left' | 'down' | 'list' | 'both'
 
@@ -66,7 +66,10 @@ export interface LayoutItem {
   treeRoot: string
   /** Family tree only: the facts written under the name (possibly none). Its presence marks a person. */
   details?: string[]
-  /** Family tree only: where the branch to a child leaves its parents, relative to the parent's top-left corner. */
+  /**
+   * Family tree only: where the branch to a child leaves its parents, relative to the parent's top-left corner.
+   * On a parent attached above its child (`side: 'up'`), it is relative to that parent itself.
+   */
   descent?: { dx: number; dy: number; bus: number }
 }
 

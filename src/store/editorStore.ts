@@ -18,7 +18,7 @@ import { ensureSeeded, mapRepository, revisionRepository } from '@/services/mapR
 import { layoutFor } from '@/features/editor/engine/layoutCache'
 import type { DropTarget } from '@/features/editor/engine/dnd'
 import type { LayoutResult } from '@/features/editor/engine/layout'
-import { hasOffspring, isFamily, offspringOf, otherParentOf, partnerOf, personLines } from '@/features/editor/model/family'
+import { bloodParentOf, childrenOf, hasOffspring, isFamily, otherParentOf, partnerOf, personLines } from '@/features/editor/model/family'
 import * as ops from '@/features/editor/model/operations'
 import { extractClip, pasteClip, rememberClip, resolvePaste, type ClipPayload } from '@/features/editor/model/clipboard'
 import {
@@ -698,7 +698,19 @@ export const useEditorStore = create<EditorState>((set, get) => {
       if (!d || !nid || !map) return
       const it = layoutFor(map).items[nid]
       const res = ops.detachToFloating(d, nid, it ? { x: it.x + 40, y: it.y + 40 } : { x: 0, y: 0 })
-      if (res) commit('Detach topic', { nodes: res.nodes }, selection([nid], nid))
+      if (!res) return
+      let nodes = res.nodes
+      if (isFamily(map)) {
+        // a whole family may come along: put it beside the tree rather than on top of it
+        const { items } = layoutFor({ ...map, nodes })
+        const root = items[nid]!.treeRoot
+        const all = Object.values(items)
+        const right = Math.max(...all.filter((i) => i.treeRoot !== root).map((i) => i.x + i.w))
+        const left = Math.min(...all.filter((i) => i.treeRoot === root).map((i) => i.x))
+        nodes = ops.translatePositions(nodes, [root], right + 80 - left, 0)
+      }
+      commit('Detach topic', { nodes }, selection([nid], nid))
+      centerIfOffscreen(nid)
     },
     reorder: (delta, id) => {
       const d = doc()
@@ -896,9 +908,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
 
       if (isFamily(map)) {
         const person = partnerOf(map.nodes, cur.id)
-        if (dir === 'up' && go(map.nodes[person]!.parentId)) return
+        if (dir === 'up' && go(bloodParentOf(map.nodes, cur.id) ?? bloodParentOf(map.nodes, person))) return
         if (dir === 'down') {
-          const kids = offspringOf(map.nodes, person).filter((c) => layout.items[c])
+          const kids = childrenOf(map.nodes, person).filter((c) => layout.items[c])
           const own = cur.side === 'spouse' ? kids.filter((c) => otherParentOf(map.nodes, c) === cur.id) : kids
           if (go(own[Math.floor((own.length - 1) / 2)])) return
         }

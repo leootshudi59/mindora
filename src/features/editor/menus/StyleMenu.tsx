@@ -138,7 +138,7 @@ export function StyleMenu() {
         ))}
       </div>
 
-      {item.depth > 0 && (
+      {(item.depth > 0 || item.parentId) && (
         <>
           <MenuLabel>Branch colour</MenuLabel>
           <div className={row}>

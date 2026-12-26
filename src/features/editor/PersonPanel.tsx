@@ -8,7 +8,7 @@ import { PERSON_PANEL_MIN_CANVAS, useEditorStore } from '@/store/editorStore'
 import type { MindMap, PersonDetails } from '@/types'
 import { cn } from '@/utils/cn'
 import { layoutFor } from './engine/layoutCache'
-import { isFamily, isSpouse, otherParentOf, personIssue, spousesOf, UNNAMED } from './model/family'
+import { bloodParentOf, isFamily, isSpouse, otherParentOf, personIssue, spousesOf, UNNAMED } from './model/family'
 import { canAddParent } from './model/operations'
 
 const nameOf = (map: MindMap, id: string) => map.nodes[id]?.text.trim() || UNNAMED
@@ -17,9 +17,11 @@ const nameOf = (map: MindMap, id: string) => map.nodes[id]?.text.trim() || UNNAM
 function relationOf(map: MindMap, id: string): string {
   const n = map.nodes[id]!
   if (!n.parentId) return 'Oldest generation'
-  if (isSpouse(n)) return `Spouse of ${nameOf(map, n.parentId)}`
+  const parent = bloodParentOf(map.nodes, id)
   const other = otherParentOf(map.nodes, id)
-  return `Child of ${nameOf(map, n.parentId)}${other ? ` and ${nameOf(map, other)}` : ''}`
+  const childOf = parent ? `hild of ${nameOf(map, parent)}${other ? ` and ${nameOf(map, other)}` : ''}` : ''
+  if (!n.relation) return `C${childOf}`
+  return `${isSpouse(n) ? 'Spouse' : 'Parent'} of ${nameOf(map, n.parentId)}${childOf ? ` · c${childOf}` : ''}`
 }
 
 function Fields({ map, id }: { map: MindMap; id: string }) {
@@ -60,7 +62,8 @@ function Fields({ map, id }: { map: MindMap; id: string }) {
     },
   })
   const issue = personIssue(node.person)
-  const spouses = node.parentId && !isSpouse(node) ? spousesOf(map.nodes, node.parentId) : []
+  const parent = bloodParentOf(map.nodes, id)
+  const spouses = parent ? spousesOf(map.nodes, parent) : []
 
   return (
     <>

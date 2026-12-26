@@ -44,6 +44,10 @@ function Row({ id, depth, color }: { id: string; depth: number; color: string })
         <span className="shrink-0 text-sm leading-none text-ink-3" title="Spouse">
           ⚭
         </span>
+      ) : node.relation === 'parent' ? (
+        <span className="shrink-0 text-sm leading-none text-ink-3" title="Parent">
+          ↑
+        </span>
       ) : (
         <span className="size-2.5 shrink-0 rounded-full" style={{ background: color }} aria-hidden="true" />
       )}
@@ -105,11 +109,17 @@ export function OutlineView() {
   useFontsEpoch()
   if (!map) return null
   const layout = layoutFor(map)
+  // indentation follows the structure, not the generation: attached parents are listed under their child
+  const indent: Record<string, number> = {}
+  for (const id of layout.order) {
+    const it = layout.items[id]!
+    indent[id] = it.parentId ? indent[it.parentId]! + (it.side === 'spouse' ? 0 : 1) : it.depth
+  }
   return (
     <div className="absolute inset-0 overflow-y-auto bg-surface pt-[120px] pb-[96px] sm:pt-[88px]" data-testid="outline">
       <div className="mx-auto max-w-[780px] px-4 sm:px-8" role="tree" aria-label="Outline">
         {layout.order.map((id) => (
-          <Row key={id} id={id} depth={layout.items[id]!.depth} color={layout.items[id]!.style.branchColor} />
+          <Row key={id} id={id} depth={indent[id]!} color={layout.items[id]!.style.branchColor} />
         ))}
       </div>
     </div>

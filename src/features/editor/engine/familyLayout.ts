@@ -2,7 +2,7 @@ import type { MindMapNode, NodeShape } from '@/types'
 import { nodeMetrics } from '@/styles/tokens'
 import { readableOn } from '@/utils/color'
 import { floatingIds } from '@/utils/tree'
-import { offspringOf, otherParentOf, personLines, sexSymbol, spousesOf, UNNAMED } from '../model/family'
+import { attachedParentOf, offspringOf, otherParentOf, personLines, sexSymbol, spousesOf, UNNAMED } from '../model/family'
 import { INDICATOR_W, type Bounds, type LayoutInput, type LayoutItem, type LayoutResult, type ResolvedStyle } from './layout'
 import { measureEpoch, wrapText } from './measure'
 import { getTheme, type Theme } from './themes'
@@ -14,6 +14,8 @@ import { getTheme, type Theme } from './themes'
  *    between the first two;
  *  - the children of a couple hang from the middle of its marriage line, those with an unknown other
  *    parent from the person itself;
+ *  - the family of someone who married in is drawn above them, beside the main tree: branches that have
+ *    one are moved to the outside, so that the lines of the two families do not cross;
  *  - every person of a generation has the same height, so rows, lines and names line up.
  */
 
@@ -134,8 +136,12 @@ export function computeFamilyLayout({ nodes, rootId, layout, themeId, override }
 
   const addTree = (treeRoot: string, treeColor: string, floating: boolean) => {
     /* ---- 1. measure, and level the height of each generation ---- */
-    const rowH: number[] = []
-    const add = (id: string, parentId: string | null, depth: number, branch: string, line: string, index: number, spouse: boolean) => {
+    // depth 0 is the top of the main line; the ancestors of a spouse can be older, hence negative depths
+    const rowH: Record<number, number> = {}
+    /** spouses (and attached parents) with a parent drawn above them, nearest first */
+    const hosts: string[] = []
+    const add = (id: string, parentId: string | null, depth: number, branch: string, line: string, index: number, side: 'spouse' | 'down' | 'up' | 'center') => {
+      const spouse = side === 'spouse'
       const node = nodes[id]!
       const color = node.branchColor ?? branch
       const r = resolvePerson(node, color, line, theme, override?.id === id ? override.text : node.text, epoch)
@@ -149,7 +155,7 @@ export function computeFamilyLayout({ nodes, rootId, layout, themeId, override }
         h: r.h,
         depth,
         kind: 'main',
-        side: spouse ? 'spouse' : parentId ? 'down' : 'center',
+        side,
         dir: 'down',
         lines: r.lines,
         details: r.details,
@@ -163,19 +169,38 @@ export function computeFamilyLayout({ nodes, rootId, layout, themeId, override }
       }
       order.push(id)
       rowH[depth] = Math.max(rowH[depth] ?? 0, r.h)
+      const up = spouse || side === 'up' ? attachedParentOf(nodes, id) : undefined
+      if (up) {
+        const c = theme.palette[(offspringOf(nodes, treeRoot).length + hosts.length) % theme.palette.length]!
+        hosts.push(id)
+        add(up, id, depth - 1, c, c, 0, 'up')
+      }
       if (spouse) return
-      spousesOf(nodes, id).forEach((s, i) => add(s, id, depth, color, line, i, true))
+      spousesOf(nodes, id).forEach((s, i) => add(s, id, depth, color, line, i, 'spouse'))
       visibleKids(id).forEach((c, i) => {
         // each child of the oldest couple starts a branch with its own colour; the lines they share stay neutral
-        const own = depth === 0 ? theme.palette[i % theme.palette.length]! : color
-        add(c, id, depth + 1, own, depth === 0 ? neutral : color, i, false)
+        const own = id === treeRoot ? theme.palette[i % theme.palette.length]! : color
+        add(c, id, depth + 1, own, id === treeRoot ? neutral : color, i, 'down')
       })
     }
-    add(treeRoot, null, 0, treeColor, neutral, 0, false)
-    const rowY: number[] = []
-    rowH.forEach((_, d) => (rowY[d] = d === 0 ? 0 : rowY[d - 1]! + rowH[d - 1]! + ROW_GAP))
+    add(treeRoot, null, 0, treeColor, neutral, 0, 'center')
+    const rowY: Record<number, number> = { 0: 0 }
+    for (let d = 1; d in rowH; d++) rowY[d] = rowY[d - 1]! + rowH[d - 1]! + ROW_GAP
+    for (let d = -1; d in rowH; d--) rowY[d] = rowY[d + 1]! - ROW_GAP - rowH[d]!
 
     /* ---- 2. blocks, bottom-up ---- */
+    /** Is there, in this branch, someone who married in with their own family? */
+    const outside = new Map<string, boolean>()
+    const hasOutside = (id: string): boolean => {
+      const known = outside.get(id)
+      if (known !== undefined) return known
+      const r = spousesOf(nodes, id).some((s) => attachedParentOf(nodes, s)) || visibleKids(id).some(hasOutside)
+      outside.set(id, r)
+      return r
+    }
+    /** Which edge of the drawing a branch can reach (where the family of a spouse has room). */
+    const edge = new Map<string, 'left' | 'right' | 'both'>([[treeRoot, 'both']])
+
     const blocks = new Map<string, Block>()
     const blockOf = (id: string): Block => {
       const done = blocks.get(id)
@@ -183,9 +208,11 @@ export function computeFamilyLayout({ nodes, rootId, layout, themeId, override }
       const it = items[id]!
       const H = rowH[it.depth]!
       const spouses = spousesOf(nodes, id)
+      const myEdge = edge.get(id) ?? 'right'
+      const own = spouses.some((s) => attachedParentOf(nodes, s))
 
       // the couple's row: a lone spouse on the right; from two on, the first one goes to the left
-      const row = spouses.length > 1 ? [spouses[0]!, id, ...spouses.slice(1)] : [id, ...spouses]
+      const row = spouses.length > 1 || (own && myEdge === 'left') ? [spouses[0]!, id, ...spouses.slice(1)] : [id, ...spouses]
       const at = new Map<string, number>()
       let rowW = 0
       for (const m of row) {
@@ -201,6 +228,13 @@ export function computeFamilyLayout({ nodes, rootId, layout, themeId, override }
       const middleOf = (s: string) => (at.get(s)! > personX ? at.get(s)! - COUPLE_GAP / 2 : at.get(s)! + items[s]!.w + COUPLE_GAP / 2)
       for (const s of spouses) unions.push({ x: middleOf(s), dy: H / 2, ids: kids.filter((c) => otherParentOf(nodes, c) === s) })
       unions.push({ x: personX + it.w / 2, dy: H, ids: kids.filter((c) => otherParentOf(nodes, c) === null) })
+      const wide = kids.filter(hasOutside)
+      wide.forEach((c, i) => {
+        if (myEdge !== 'both') edge.set(c, myEdge)
+        else edge.set(c, kids.length === 1 ? 'both' : i === 0 && wide.length > 1 ? 'left' : 'right')
+      })
+      const rank = (c: string) => (!hasOutside(c) ? 0 : edge.get(c) === 'left' ? -1 : 1)
+      for (const u of unions) u.ids.sort((a, b) => rank(a) - rank(b))
       const active = unions.filter((u) => u.ids.length).sort((a, b) => a.x - b.x)
 
       const placed: Block['kids'] = []
@@ -215,6 +249,15 @@ export function computeFamilyLayout({ nodes, rootId, layout, themeId, override }
         }
       })
       const kidsW = Math.max(0, cx - SIBLING_GAP)
+      if (it.side === 'up') {
+        // the branch to the person this parent is attached to, on its own height so that it never merges with another family's
+        const host = it.parentId!
+        const co = otherParentOf(nodes, host)
+        const u = unions[co ? spouses.indexOf(co) : unions.length - 1]!
+        const bus = H + ROW_GAP / 2 - 10 - 8 * (hosts.indexOf(host) % 2)
+        it.descent = { dx: u.x - personX, dy: u.dy, bus }
+        for (const k of placed) if (u.ids.includes(k.id)) k.descent.bus = bus
+      }
 
       // centre the parents above their children
       let shift = 0
@@ -249,6 +292,69 @@ export function computeFamilyLayout({ nodes, rootId, layout, themeId, override }
       }
     }
     place(treeRoot, 0)
+
+    /* ---- 4. the families of those who married in, one after the other, outside what is already there ---- */
+    const extent: Record<number, { l: number; r: number }> = {}
+    const membersOf = (id: string): string[] => [id, ...spousesOf(nodes, id), ...visibleKids(id).flatMap(membersOf)]
+    const extentOf = (ids: string[]) => {
+      const e: typeof extent = {}
+      for (const id of ids) {
+        const { depth: d, x, w } = items[id]!
+        e[d] = { l: Math.min(e[d]?.l ?? Infinity, x), r: Math.max(e[d]?.r ?? -Infinity, x + w) }
+      }
+      return e
+    }
+    const occupy = (ids: string[]) => {
+      for (const [d, e] of Object.entries(extentOf(ids))) {
+        const cur = extent[Number(d)]
+        extent[Number(d)] = cur ? { l: Math.min(cur.l, e.l), r: Math.max(cur.r, e.r) } : e
+      }
+    }
+    const main = new Set(membersOf(treeRoot))
+    occupy([...main])
+    // nearest generations first: a family is placed before the families of its own members
+    const queue = hosts.filter((h) => main.has(h))
+    for (let host = queue.shift(); host; host = queue.shift()) {
+      const h = items[host]!
+      const top = attachedParentOf(nodes, host)!
+      const t = items[top]!
+      const partner = h.side === 'spouse' ? items[h.parentId!]! : undefined
+      if (partner) edge.set(top, h.x < partner.x ? 'left' : 'right')
+      else edge.set(top, edge.get(host) ?? 'right')
+      place(top, 0)
+      const people = membersOf(top)
+      const couple = [top, ...spousesOf(nodes, top)]
+      const kin = visibleKids(top)
+      const box = extentOf(people)
+      const centre = h.x + h.w / 2
+      const wanted = centre - (t.x + t.descent!.dx)
+      let toRight = wanted
+      let toLeft = wanted
+      for (const [d, e] of Object.entries(box)) {
+        const taken = extent[Number(d)]
+        if (!taken) continue
+        toRight = Math.max(toRight, taken.r + UNION_GAP - e.l)
+        toLeft = Math.min(toLeft, taken.l - UNION_GAP - e.r)
+      }
+      const costR = toRight - wanted
+      const costL = wanted - toLeft
+      const goLeft = costL < costR || (costL === costR && edge.get(top) === 'left')
+      const move = goLeft ? toLeft : toRight
+      for (const id of people) items[id]!.x += move
+      if (kin.length) {
+        // centre the couple above all its children, the one who married out included, as far as there is room
+        const far = kin.map((c) => items[c]!.x + items[c]!.w / 2)
+        const mid = (centre + (goLeft ? Math.min(...far) : Math.max(...far))) / 2
+        let slide = mid - (t.x + t.descent!.dx)
+        const row = extentOf(couple)[t.depth]!
+        const taken = extent[t.depth]
+        if (taken) slide = goLeft ? Math.min(slide, taken.l - UNION_GAP - row.r) : Math.max(slide, taken.r + UNION_GAP - row.l)
+        for (const id of couple) items[id]!.x += slide
+      }
+      occupy(people)
+      const added = new Set(people)
+      queue.push(...hosts.filter((x) => added.has(x)))
+    }
 
     // the oldest person sits on the origin, or where a floating tree was put
     const top = items[treeRoot]!

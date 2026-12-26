@@ -59,7 +59,8 @@ the *New mind map* dialog. **Saved on this device** (bottom of the sidebar) open
   thickness / shape / dashes, font size, bold, italic, reset. Seven themes in the top-left *Themes* button.
 - **Family trees** (*New → Family tree*): one row per generation, couples side by side, children hanging from the marriage line
   of their two parents. **Click a person** to open their details: name, sex (♂ / ♀ after the name), maiden name (*née …*), year and place of birth, year and
-  place of death — all optional, shown in the box as you type. The same panel adds a spouse, a child or a parent and says who
+  place of death — all optional, shown in the box as you type. The same panel adds a spouse, a child or a parent (also
+  above someone who married in, up through their own ancestors) and says who
   the *other parent* is after a remarriage. Deleting a spouse never deletes the children. The kind of project is chosen at
   creation: a family tree has a single layout and can't be turned into another kind of map (or the reverse).
 - **Views**: Map View ⇄ Outline View (an editable indented list, live-synchronised), Focus Mode, Presentation Mode, search
@@ -142,8 +143,8 @@ no gradients, no glassmorphism. Step 2 added behaviour, not a new look — see t
 `MindMapTheme`, `NodeStyle`. The central topic is the root; floating topics are extra top-level topics.
 
 **Family trees** (`layout: 'family'`, rules in `model/family.ts`): a spouse is a topic attached to its partner with
-`relation: 'spouse'`; children always hang from the partner and name their other parent with `coParentId`. A person has one line of
-ancestry in the tree: the parents of someone who married in can't be drawn (use a separate, unrelated person). These fields are
+`relation: 'spouse'`; children always hang from the partner and name their other parent with `coParentId`. The parents of
+someone who married in are attached above them with `relation: 'parent'`, and so on up. These fields are
 optional, so older files are unchanged and the schema version stays 2.
 
 **Versioned and extensible**: `parseMap` migrates any older record step by step (`migrations` table) and repairs structural

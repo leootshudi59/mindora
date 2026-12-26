@@ -27,7 +27,7 @@ import {
 import { MenuItem, MenuList, MenuSeparator } from '@/components/Menu'
 import { useEditorStore } from '@/store/editorStore'
 import { useUiStore } from '@/store/uiStore'
-import { hasOffspring, isFamily, isSpouse } from '../model/family'
+import { bloodParentOf, hasOffspring, isFamily } from '../model/family'
 import { canAddParent, peersOf } from '../model/operations'
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
@@ -44,12 +44,13 @@ export function ActionsMenu({ onDone }: { onDone: () => void }) {
   const isRoot = id === s.map.rootId
   const many = s.selectedIds.length > 1
   const family = isFamily(s.map)
-  const spouse = isSpouse(node)
+  const attached = !!node.relation // a spouse, or a parent attached above one
+  const parent = bloodParentOf(s.map.nodes, id)
   const peers = peersOf(s.map.nodes, id)
   const first = peers[0] === id
   const last = peers.at(-1) === id
   const noSiblings = !peers.length // the central topic, floating topics, spouses
-  const grand = !!node.parentId && !!s.map.nodes[node.parentId]!.parentId
+  const grand = !!parent && !!bloodParentOf(s.map.nodes, parent)
   const run = (fn: () => void) => () => {
     onDone()
     fn()
@@ -78,7 +79,7 @@ export function ActionsMenu({ onDone }: { onDone: () => void }) {
   return (
     <MenuList label="Topic actions" className="max-h-[min(70dvh,560px)] overflow-y-auto">
       <MenuItem icon={<CornerDownRight size={18} />} label="Add child" shortcut="Tab" onClick={run(() => s.addChild(id))} />
-      <MenuItem icon={<CornerLeftDown size={18} />} label="Add sibling" shortcut="Enter" disabled={noSiblings} onClick={run(() => s.addSibling(id))} />
+      <MenuItem icon={<CornerLeftDown size={18} />} label="Add sibling" shortcut="Enter" disabled={!parent} onClick={run(() => s.addSibling(id))} />
       <MenuItem icon={<CornerLeftUp size={18} />} label="Add sibling above" shortcut="⇧ Enter" disabled={noSiblings} onClick={run(() => s.addSibling(id, 'before'))} />
       {family && <MenuItem icon={<Heart size={18} />} label="Add spouse" onClick={run(() => s.addRelative('spouse', id))} />}
       {family && <MenuItem icon={<UserPlus size={18} />} label="Add parent" disabled={!canAddParent(s.map.nodes, id)} onClick={run(() => s.addRelative('parent', id))} />}
@@ -91,7 +92,7 @@ export function ActionsMenu({ onDone }: { onDone: () => void }) {
       <MenuItem icon={<Copy size={18} />} label="Copy" shortcut={`${MOD} C`} onClick={run(() => void copy(false))} />
       <MenuItem icon={<Scissors size={18} />} label="Cut" shortcut={`${MOD} X`} disabled={isRoot && !many} onClick={run(() => void copy(true))} />
       <MenuItem icon={<Clipboard size={18} />} label="Paste" shortcut={`${MOD} V`} onClick={run(() => void paste())} />
-      <MenuItem icon={<Merge size={18} />} label={many ? 'Duplicate topics' : 'Duplicate'} shortcut={`${MOD} D`} disabled={(isRoot || spouse) && !many} onClick={run(() => s.duplicateNode(id))} />
+      <MenuItem icon={<Merge size={18} />} label={many ? 'Duplicate topics' : 'Duplicate'} shortcut={`${MOD} D`} disabled={(isRoot || attached) && !many} onClick={run(() => s.duplicateNode(id))} />
       <MenuSeparator />
       <MenuItem
         icon={node.collapsed ? <ChevronsUpDown size={18} /> : <ChevronsDownUp size={18} />}
@@ -103,7 +104,7 @@ export function ActionsMenu({ onDone }: { onDone: () => void }) {
       <MenuItem icon={<ArrowUpToLine size={18} />} label="Move up" shortcut={`${ALT} ↑`} disabled={noSiblings || first} onClick={run(() => s.reorder(-1, id))} />
       <MenuItem icon={<ArrowDownToLine size={18} />} label="Move down" shortcut={`${ALT} ↓`} disabled={noSiblings || last} onClick={run(() => s.reorder(1, id))} />
       <MenuItem icon={<IndentIncrease size={18} />} label={family ? 'Make child of previous person' : 'Make child of previous topic'} disabled={noSiblings || first} onClick={run(() => s.indent(id))} />
-      <MenuItem icon={<IndentDecrease size={18} />} label="Move out one level" shortcut="⇧ Tab" disabled={!grand || spouse} onClick={run(() => s.outdent(id))} />
+      <MenuItem icon={<IndentDecrease size={18} />} label="Move out one level" shortcut="⇧ Tab" disabled={!grand || attached} onClick={run(() => s.outdent(id))} />
       <MenuItem icon={<Unlink size={18} />} label={family ? 'Detach from the tree' : 'Detach as floating topic'} disabled={!node.parentId} onClick={run(() => s.detachToFloating(id))} />
       <MenuSeparator />
       <MenuItem icon={<BoxSelect size={18} />} label="Select branch" onClick={run(() => s.selectBranch(id))} />

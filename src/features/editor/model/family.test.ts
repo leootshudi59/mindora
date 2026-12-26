@@ -86,7 +86,6 @@ describe('family operations', () => {
     expect(names(other.doc, spousesOf(other.doc.nodes, up.id))).toEqual(['Berthe'])
     expect(otherParentOf(other.doc.nodes, 'Jean')).toBe(other.id)
     expect(ops.addParent(other.doc, 'Jean')).toBeNull() // both known
-    expect(ops.addParent(docOf(m), 'Anne')).toBeNull() // the family of a spouse is not in this tree
     ok(m, other.doc)
   })
   it('moves a couple as one, and drops on a spouse as a child of the couple', () => {

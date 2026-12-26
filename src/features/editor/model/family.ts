@@ -6,7 +6,9 @@ import type { NodeMap } from '@/utils/tree'
  *
  * A spouse is a topic attached to its partner with `relation: 'spouse'`. Children always hang from the
  * *partner* (the person of the lineage) and name their other parent with `coParentId`, so removing a
- * spouse never removes the children. In every other kind of map these helpers are neutral: there are
+ * spouse never removes the children. The family of a spouse hangs from the spouse itself: one parent is
+ * attached with `relation: 'parent'`, the other is the spouse of that one, brothers and sisters are its
+ * children, and the grandparents are attached to either in the same way. In every other kind of map these helpers are neutral: there are
  * no spouses, so `partnerOf` is the topic itself and `offspringOf` is simply its children.
  */
 
@@ -19,8 +21,23 @@ export const isSpouse = (n: MindMapNode | undefined): boolean => n?.relation ===
 export const partnerOf = (nodes: NodeMap, id: string): string => (isSpouse(nodes[id]) ? (nodes[id]!.parentId ?? id) : id)
 
 export const spousesOf = (nodes: NodeMap, id: string): string[] => (nodes[id]?.children ?? []).filter((c) => isSpouse(nodes[c]))
-export const offspringOf = (nodes: NodeMap, id: string): string[] => (nodes[id]?.children ?? []).filter((c) => nodes[c] && !isSpouse(nodes[c]))
-export const hasOffspring = (nodes: NodeMap, id: string): boolean => (nodes[id]?.children ?? []).some((c) => nodes[c] && !isSpouse(nodes[c]))
+export const offspringOf = (nodes: NodeMap, id: string): string[] => (nodes[id]?.children ?? []).filter((c) => nodes[c] && !nodes[c]!.relation)
+export const hasOffspring = (nodes: NodeMap, id: string): boolean => (nodes[id]?.children ?? []).some((c) => nodes[c] && !nodes[c]!.relation)
+
+/** The parent attached above a spouse (or above another such parent), if any. */
+export const attachedParentOf = (nodes: NodeMap, id: string): string | undefined => (nodes[id]?.children ?? []).find((c) => nodes[c]?.relation === 'parent')
+
+/** The first known parent of a person, wherever it is attached. */
+export function bloodParentOf(nodes: NodeMap, id: string): string | null {
+  const n = nodes[id]
+  return (n?.relation ? attachedParentOf(nodes, id) : n?.parentId) ?? null
+}
+
+/** Everyone this person is a parent of: its offspring, and the person it is attached to as a parent. */
+export function childrenOf(nodes: NodeMap, id: string): string[] {
+  const n = nodes[id]
+  return n?.relation === 'parent' && n.parentId ? [n.parentId, ...offspringOf(nodes, id)] : offspringOf(nodes, id)
+}
 
 /** The spouse a child is attributed to when nothing says otherwise: the only one there is. */
 export function onlySpouse(nodes: NodeMap, id: string): string | undefined {
@@ -28,12 +45,13 @@ export function onlySpouse(nodes: NodeMap, id: string): string | undefined {
   return s.length === 1 ? s[0] : undefined
 }
 
-/** The other parent of a child (a spouse of its parent topic), or `null` when unknown. */
+/** The other parent of a child (a spouse of its first parent), or `null` when unknown. */
 export function otherParentOf(nodes: NodeMap, childId: string): string | null {
   const n = nodes[childId]
-  if (!n?.parentId || isSpouse(n) || n.coParentId === null) return null
-  if (n.coParentId && nodes[n.coParentId]?.parentId === n.parentId) return n.coParentId
-  return onlySpouse(nodes, n.parentId) ?? null
+  const parent = bloodParentOf(nodes, childId)
+  if (!n || !parent || n.coParentId === null) return null
+  if (n.coParentId && isSpouse(nodes[n.coParentId]) && nodes[n.coParentId]!.parentId === parent) return n.coParentId
+  return onlySpouse(nodes, parent) ?? null
 }
 
 /* ------------------------------------------------------------------ */
@@ -59,7 +77,7 @@ export function personLines(p: PersonDetails | undefined): string[] {
 export function personLabel(n: MindMapNode): string {
   const facts = personLines(n.person)
   const sex = sexSymbol(n.person)
-  return `${isSpouse(n) ? '⚭ ' : ''}${n.text}${sex ? ` ${sex}` : ''}${facts.length ? ` (${facts.join(' · ')})` : ''}`
+  return `${isSpouse(n) ? '⚭ ' : n.relation === 'parent' ? '↑ ' : ''}${n.text}${sex ? ` ${sex}` : ''}${facts.length ? ` (${facts.join(' · ')})` : ''}`
 }
 
 /** What is wrong with the years, in plain words. The data is kept: this is a hint, not a refusal. */
@@ -84,19 +102,32 @@ export function repairFamily(nodes: NodeMap): void {
       delete n.relation
       continue
     }
-    // children belong to the partner
+    // children belong to the partner; only one attached parent may stay
+    const up = attachedParentOf(nodes, n.id)
     for (const c of n.children) {
+      if (c === up) continue
       const child = nodes[c]!
       child.parentId = parent.id
       delete child.relation
       child.coParentId = n.id
       parent.children.push(c)
     }
-    n.children = []
+    n.children = up ? [up] : []
+  }
+  // a parent can only be attached to a spouse or to another attached parent, one each: otherwise it is a child
+  for (let changed = true; changed; ) {
+    changed = false
+    for (const n of Object.values(nodes)) {
+      if (n.relation !== 'parent') continue
+      if (n.parentId && nodes[n.parentId]?.relation && attachedParentOf(nodes, n.parentId) === n.id) continue
+      delete n.relation
+      changed = true
+    }
   }
   for (const n of Object.values(nodes)) {
     if (n.coParentId === undefined) continue
     const co = n.coParentId === null ? null : nodes[n.coParentId]
-    if (!n.parentId || isSpouse(n) || (co !== null && !(co && isSpouse(co) && co.parentId === n.parentId))) delete n.coParentId
+    const parent = bloodParentOf(nodes, n.id)
+    if (!parent || (co !== null && !(co && isSpouse(co) && co.parentId === parent))) delete n.coParentId
   }
 }

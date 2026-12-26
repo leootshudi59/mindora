@@ -53,6 +53,8 @@ export function extractClip(doc: Doc, ids: readonly string[]): ClipPayload | nul
     return node
   }
   const tops = roots.map(walk)
+  // copied on their own, people are pasted as children: the parents attached above them stay behind
+  for (const r of tops) r.children = r.children.filter((c) => c.data.relation !== 'parent')
   for (const [node, co] of withOther) {
     const r = co === null ? null : refs.get(co)
     if (r !== undefined) node.coRef = r

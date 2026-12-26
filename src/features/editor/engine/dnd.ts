@@ -86,7 +86,7 @@ export function computeDrop(q: DropQuery): DropTarget | null {
   }
 
   // top-level topics (central + floating) cannot have siblings: always a child drop
-  if (!target.parentId) return asChild(target)
+  if (!target.parentId || target.side === 'up') return asChild(target)
   // on a spouse: a child of the couple
   if (target.side === 'spouse') return { kind: 'child', parentId: target.parentId, coParentId: target.id, indicator: { type: 'node', id: target.id } }
 
