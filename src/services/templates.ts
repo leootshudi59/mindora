@@ -76,6 +76,23 @@ export const templates: MapTemplate[] = [
         n('Finance', [n('Accounting'), n('Legal')]),
       ]),
   },
+  {
+    id: 'family',
+    name: 'Family tree',
+    description: 'Couples, children, dates and places of birth and death',
+    layout: 'family',
+    themeId: 'classic',
+    root: () =>
+      n(
+        'Grandfather',
+        [
+          n('Aunt'),
+          n('Father', [n('Me'), n('Sister')], { spouses: [n('Mother')] }),
+          n('Uncle', [n('Cousin')], { spouses: [n('Aunt by marriage')] }),
+        ],
+        { spouses: [n('Grandmother')] },
+      ),
+  },
 ]
 
 export const getTemplate = (id: string): MapTemplate | undefined => templates.find((t) => t.id === id)

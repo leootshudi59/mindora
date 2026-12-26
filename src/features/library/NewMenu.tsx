@@ -1,4 +1,4 @@
-import { ChevronDown, FileUp, FolderPlus, Network, Plus } from 'lucide-react'
+import { ChevronDown, FileUp, FolderPlus, Network, Plus, Users } from 'lucide-react'
 import { Button } from '@/components/Button'
 import { MenuItem, MenuList, MenuSeparator } from '@/components/Menu'
 import { Popover } from '@/components/Popover'
@@ -31,6 +31,14 @@ export function NewMenu({ folderId = null, block, size = 'lg', className }: Prop
             onClick={() => {
               menu.close()
               a.newMap(folderId)
+            }}
+          />
+          <MenuItem
+            icon={<Users size={18} />}
+            label="Family tree"
+            onClick={() => {
+              menu.close()
+              a.newMap(folderId, 'family')
             }}
           />
           <MenuItem

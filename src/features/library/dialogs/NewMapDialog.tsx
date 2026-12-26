@@ -39,9 +39,9 @@ export function NewMapDialog({ open, folderId, templateId = null, onSubmit, onCl
     <Dialog
       open={open}
       onClose={onClose}
-      title="New mind map"
+      title={tpl === 'family' ? 'New family tree' : 'New mind map'}
       description="Start from a blank map or a template — you can change everything afterwards."
-      width={620}
+      width={700}
       onSubmit={() => {
         onSubmit(title.trim() || (tpl ? chosen!.name : 'Untitled mind map'), target || null, tpl)
         onClose()
@@ -57,7 +57,7 @@ export function NewMapDialog({ open, folderId, templateId = null, onSubmit, onCl
         </>
       }
     >
-      <div role="radiogroup" aria-label="Start from" className="mb-4 grid grid-cols-5 gap-2 max-sm:grid-cols-3">
+      <div role="radiogroup" aria-label="Start from" className="mb-4 grid grid-cols-6 gap-2 max-sm:grid-cols-3">
         {previews.map((p) => {
           const on = tpl === p.id
           return (

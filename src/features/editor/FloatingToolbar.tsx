@@ -8,8 +8,9 @@ import { LayoutMenu } from './menus/LayoutMenu'
 import { MoreMenu } from './menus/MoreMenu'
 import { StyleMenu } from './menus/StyleMenu'
 import { layoutFor } from './engine/layoutCache'
+import { isFamily } from './model/family'
 
-const TOOLBAR_W = 5 * 36 + 4 * 2 + 8 + 4 // buttons + gaps + padding (px)
+const toolbarWidth = (buttons: number) => buttons * 36 + (buttons - 1) * 2 + 8 + 4 // buttons + gaps + padding (px)
 const TOOLBAR_H = 44
 const GAP = 14
 
@@ -45,7 +46,9 @@ export function FloatingToolbar() {
     above = false
   }
   top = Math.min(Math.max(top, topLimit), bottomLimit - TOOLBAR_H)
-  const left = Math.min(Math.max(sx + sw / 2 - TOOLBAR_W / 2, 8), viewport.w - TOOLBAR_W - 8)
+  const family = isFamily(map) // one layout only: no Layout button
+  const width = toolbarWidth(family ? 4 : 5)
+  const left = Math.min(Math.max(sx + sw / 2 - width / 2, 8), viewport.w - width - 8)
   const place = above ? 'top' : 'bottom'
 
   return (
@@ -59,9 +62,11 @@ export function FloatingToolbar() {
       <ToolMenuButton label="Icons & emojis" icon={<Smile size={20} />} placement={place} tooltipSide={above ? 'top' : 'bottom'}>
         {(close) => <IconsMenu onDone={close} />}
       </ToolMenuButton>
-      <ToolMenuButton label="Layout" icon={<Network size={20} />} placement={place} tooltipSide={above ? 'top' : 'bottom'}>
-        {(close) => <LayoutMenu onDone={close} scope={selectedId === map.rootId ? 'map' : 'branch'} />}
-      </ToolMenuButton>
+      {!family && (
+        <ToolMenuButton label="Layout" icon={<Network size={20} />} placement={place} tooltipSide={above ? 'top' : 'bottom'}>
+          {(close) => <LayoutMenu onDone={close} scope={selectedId === map.rootId ? 'map' : 'branch'} />}
+        </ToolMenuButton>
+      )}
       <div className="mm-toolbar__sep" aria-hidden="true" />
       <ToolMenuButton label="More options" icon={<MoreHorizontal size={20} />} placement={place} tooltipSide={above ? 'top' : 'bottom'}>
         {(close) => <MoreMenu onDone={close} />}

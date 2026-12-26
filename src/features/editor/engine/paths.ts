@@ -108,7 +108,27 @@ function anchorIn(child: LayoutItem): Pt {
   return child.side === 'right' ? [child.x + inset, y] : [child.x + child.w - inset, y]
 }
 
+/** Family tree: the marriage line between a couple, or the branch from a couple down to a child. */
+function computeFamilyEdge(child: LayoutItem, parent: LayoutItem): EdgeGeom {
+  const { line } = child.style
+  const strokeWidth = f(nodeMetrics.branch.sub * line.scale)
+  const stroked = (d: string): EdgeGeom => ({ id: child.id, d, filled: false, strokeWidth, color: line.color, dasharray: dashArray(line.dash, strokeWidth) })
+  if (child.side === 'spouse' || !child.descent) {
+    const right = child.x > parent.x
+    const p0: Pt = [right ? parent.x + parent.w : parent.x, parent.y + parent.h / 2]
+    const p1: Pt = [right ? child.x : child.x + child.w, child.y + child.h / 2]
+    return stroked(roundedPolyline([p0, p1], 0))
+  }
+  const p0: Pt = [parent.x + child.descent.dx, parent.y + child.descent.dy]
+  const p3: Pt = [child.x + child.w / 2, child.y]
+  const bus = parent.y + child.descent.bus
+  if (line.shape === 'straight') return stroked(roundedPolyline([p0, p3], 0))
+  if (line.shape === 'curve') return stroked(`M${f(p0[0])},${f(p0[1])}C${f(p0[0])},${f(bus + 12)} ${f(p3[0])},${f(bus - 12)} ${f(p3[0])},${f(p3[1])}`)
+  return stroked(roundedPolyline([p0, [p0[0], bus], [p3[0], bus], p3], 8))
+}
+
 export function computeEdge(child: LayoutItem, parent: LayoutItem): EdgeGeom {
+  if (child.details) return computeFamilyEdge(child, parent)
   const bw = nodeMetrics.branch
   const { line } = child.style
   const p0 = anchorOut(parent, child.side)
@@ -338,7 +358,7 @@ export function computeBoundaries(boundaries: readonly MindMapBoundary[], layout
       minY = Math.min(minY, it.y)
       maxX = Math.max(maxX, it.x + it.w + (it.collapsed ? 28 : 0))
       maxY = Math.max(maxY, it.y + it.h)
-      if (!it.collapsed) for (const c of childrenOf(id)) stack.push(c)
+      for (const c of childrenOf(id)) stack.push(c) // hidden ones have no item and are skipped above
     }
     if (!Number.isFinite(minX)) continue
     const anchor = layout.items[b.nodeIds[0]!] ?? first

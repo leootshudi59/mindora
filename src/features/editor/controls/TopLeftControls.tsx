@@ -9,6 +9,7 @@ import { useEditorStore } from '@/store/editorStore'
 import { useUiStore } from '@/store/uiStore'
 import { cloneMap } from '@/utils/tree'
 import { LayoutMenu } from '../menus/LayoutMenu'
+import { isFamily } from '../model/family'
 import { LevelsRow } from '../menus/MoreMenu'
 import { MOD } from '../menus/ActionsMenu'
 import { ThemesMenu } from '../menus/ThemesMenu'
@@ -123,6 +124,7 @@ interface Props {
 }
 
 export function TopLeftControls({ compact }: Props) {
+  const family = useEditorStore((st) => isFamily(st.map)) // a family tree has a single layout
   const navigate = useNavigate()
   const openSearch = useEditorStore((s) => s.openSearch)
   const searchOpen = useEditorStore((s) => s.searchOpen)
@@ -146,9 +148,11 @@ export function TopLeftControls({ compact }: Props) {
           <ToolMenuButton label="Themes" icon={<Palette size={20} />} popoverClassName="max-h-[min(560px,calc(100dvh-24px))] overflow-y-auto">
             {(close) => <ThemesMenu onDone={close} />}
           </ToolMenuButton>
-          <ToolMenuButton label="Layout" icon={<Network size={20} />} popoverClassName="max-h-[min(560px,calc(100dvh-24px))] overflow-y-auto">
-            {(close) => <LayoutMenu onDone={close} scope="map" />}
-          </ToolMenuButton>
+          {!family && (
+            <ToolMenuButton label="Layout" icon={<Network size={20} />} popoverClassName="max-h-[min(560px,calc(100dvh-24px))] overflow-y-auto">
+              {(close) => <LayoutMenu onDone={close} scope="map" />}
+            </ToolMenuButton>
+          )}
           <IconButton label="Search" shortcut={`${MOD} F`} active={searchOpen} onClick={() => (searchOpen ? closeSearch() : openSearch())}>
             <Search size={20} />
           </IconButton>
@@ -160,6 +164,7 @@ export function TopLeftControls({ compact }: Props) {
 
 /** Themes / layout / search buttons shown on their own row on phones. */
 export function PhoneToolsLeft() {
+  const family = useEditorStore((st) => isFamily(st.map)) // a family tree has a single layout
   const openSearch = useEditorStore((s) => s.openSearch)
   const searchOpen = useEditorStore((s) => s.searchOpen)
   const closeSearch = useEditorStore((s) => s.closeSearch)
@@ -168,9 +173,11 @@ export function PhoneToolsLeft() {
       <ToolMenuButton label="Themes" icon={<Palette size={20} />}>
         {(close) => <ThemesMenu onDone={close} />}
       </ToolMenuButton>
-      <ToolMenuButton label="Layout" icon={<Network size={20} />} popoverClassName="max-h-[min(560px,calc(100dvh-24px))] overflow-y-auto">
-        {(close) => <LayoutMenu onDone={close} scope="map" />}
-      </ToolMenuButton>
+      {!family && (
+        <ToolMenuButton label="Layout" icon={<Network size={20} />} popoverClassName="max-h-[min(560px,calc(100dvh-24px))] overflow-y-auto">
+          {(close) => <LayoutMenu onDone={close} scope="map" />}
+        </ToolMenuButton>
+      )}
       <IconButton label="Search" active={searchOpen} onClick={() => (searchOpen ? closeSearch() : openSearch())}>
         <Search size={20} />
       </IconButton>

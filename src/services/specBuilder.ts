@@ -11,6 +11,8 @@ export interface Spec {
   color?: string
   style?: NodeStyle
   id?: string
+  /** family tree: spouses of this person */
+  spouses?: Spec[]
 }
 
 export const n = (t: string, c?: Spec[], extra: Partial<Spec> = {}): Spec => ({ t, c, ...extra })
@@ -27,7 +29,7 @@ export function buildMap(opts: {
   root: Spec
 }): MindMap {
   const nodes: Record<string, MindMapNode> = {}
-  const walk = (spec: Spec, parentId: string | null, order: number): string => {
+  const walk = (spec: Spec, parentId: string | null, order: number, spouse = false): string => {
     const id = spec.id ?? uid('n')
     const icon: NodeIcon | undefined = spec.icon ? { kind: 'emoji', value: spec.icon } : undefined
     const node: MindMapNode = { id, parentId, order, text: spec.t, children: [], layoutMode: 'auto' }
@@ -35,8 +37,10 @@ export function buildMap(opts: {
     if (spec.color) node.branchColor = spec.color
     if (spec.style) node.style = spec.style
     if (icon) node.icon = icon
+    if (spouse) node.relation = 'spouse'
     nodes[id] = node
-    node.children = (spec.c ?? []).map((child, i) => walk(child, id, i))
+    const spouses = spec.spouses ?? []
+    node.children = [...spouses.map((s, i) => walk(s, id, i, true)), ...(spec.c ?? []).map((child, i) => walk(child, id, spouses.length + i))]
     return id
   }
   const rootId = walk(opts.root, null, 0)

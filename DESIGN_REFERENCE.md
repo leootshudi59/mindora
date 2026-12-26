@@ -142,6 +142,8 @@ New visual elements, all built from existing tokens and components:
 | Connection / boundary toolbars | above the selected link or frame | same `mm-toolbar` as the topic toolbar |
 | Notes and link marks | end of a topic | 14 px Lucide glyphs at 72 % opacity |
 | Drop indicator | while dragging | brand-blue ring (on a topic) or 4 px bar (between topics) |
+| Person (family tree) | canvas | white 10 px-radius box with the branch-colour border of the org chart; name 15/600, facts 12/500 at 72 % opacity |
+| Person panel | top-right of the editor, bottom on phones | `mm-float` surface, existing text fields and ghost buttons; not modal |
 | Boundaries, connections | canvas | dashed 7/6 frame at 7 % fill; 2 px arrowed link in ink-2 |
 
 ### Honest gaps that remain
@@ -152,6 +154,7 @@ New visual elements, all built from existing tokens and components:
    editor): they are original, modest interpretations in the existing visual language.
 3. Everything listed in §5 still applies (estimated paddings and curves, Lucide icons, inferred menu contents, English-only UI).
 4. **Templates** are original content, not MindMeister's.
+5. **Family trees** have no MindMeister reference: the layout, the person box and its panel are Mindora's own, in the existing style.
 
 ## 7. Where to tune the look
 

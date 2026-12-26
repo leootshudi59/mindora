@@ -50,7 +50,8 @@ export const NodeView = memo(function NodeView({ item, node, selected, primary, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing])
 
-  const side = item.side === 'center' ? 'right' : item.side
+  const person = item.details
+  const side = person ? 'down' : item.side === 'center' ? 'right' : item.side
   const isLine = st.shape === 'line' && !st.fill
   const body: CSSProperties = {
     background: st.fill ?? 'transparent',
@@ -67,6 +68,49 @@ export const NodeView = memo(function NodeView({ item, node, selected, primary, 
   const lineCount = Math.max(1, item.lines.length)
 
   const store = useEditorStore.getState
+
+  const text = editing ? (
+      <textarea
+        ref={areaRef}
+        className="mm-node__input"
+        rows={lineCount}
+        style={{ height: lineCount * st.fontSize * 1.3 }}
+        value={draft}
+        aria-label={person ? 'Name' : 'Topic text'}
+        spellCheck={false}
+        onChange={(e) => store().setDraft(e.target.value)}
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => e.stopPropagation()}
+        onBlur={(e) => {
+          // a stale textarea (unmounted during Tab/Enter) must not commit the *next* topic
+          if (store().editing?.id === item.id) store().commitEdit({ keepEmpty: !!e.relatedTarget?.closest('[data-person-panel]') })
+        }}
+        onKeyDown={(e) => {
+          e.stopPropagation()
+          if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault()
+            store().commitEdit()
+          } else if (e.key === 'Escape') {
+            e.preventDefault()
+            store().cancelEdit()
+          } else if ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key === 'b' || e.key === 'B' || e.key === 'i' || e.key === 'I')) {
+            // bold / italic apply to the whole topic and show immediately
+            e.preventDefault()
+            if (e.key.toLowerCase() === 'b') store().toggleBold()
+            else store().toggleItalic()
+          } else if (e.key === 'Tab') {
+            e.preventDefault()
+            const id = item.id
+            store().commitEdit()
+            if (store().map?.nodes[id]) store().addChild(id)
+          }
+        }}
+      />
+    ) : (
+      <span className="mm-node__text" data-unnamed={person && !node.text.trim() ? 'true' : undefined}>
+        {item.lines.join('\n')}
+      </span>
+    )
 
   return (
     <div
@@ -105,47 +149,15 @@ export const NodeView = memo(function NodeView({ item, node, selected, primary, 
         store().startEdit(item.id)
       }}
     >
-      <div className="mm-node__body" style={body}>
+      <div className="mm-node__body" style={body} data-person={person ? 'true' : undefined}>
         {node.icon && <NodeIcon icon={node.icon} />}
-        {editing ? (
-          <textarea
-            ref={areaRef}
-            className="mm-node__input"
-            rows={lineCount}
-            style={{ height: lineCount * st.fontSize * 1.3 }}
-            value={draft}
-            aria-label="Topic text"
-            spellCheck={false}
-            onChange={(e) => store().setDraft(e.target.value)}
-            onPointerDown={(e) => e.stopPropagation()}
-            onClick={(e) => e.stopPropagation()}
-            onBlur={() => {
-              // a stale textarea (unmounted during Tab/Enter) must not commit the *next* topic
-              if (store().editing?.id === item.id) store().commitEdit()
-            }}
-            onKeyDown={(e) => {
-              e.stopPropagation()
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault()
-                store().commitEdit()
-              } else if (e.key === 'Escape') {
-                e.preventDefault()
-                store().cancelEdit()
-              } else if ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key === 'b' || e.key === 'B' || e.key === 'i' || e.key === 'I')) {
-                // bold / italic apply to the whole topic and show immediately
-                e.preventDefault()
-                if (e.key.toLowerCase() === 'b') store().toggleBold()
-                else store().toggleItalic()
-              } else if (e.key === 'Tab') {
-                e.preventDefault()
-                const id = item.id
-                store().commitEdit()
-                if (store().map?.nodes[id]) store().addChild(id)
-              }
-            }}
-          />
+        {person ? (
+          <span className="mm-node__person">
+            {text}
+            {person.length > 0 && <span className="mm-node__facts">{person.join('\n')}</span>}
+          </span>
         ) : (
-          <span className="mm-node__text">{item.lines.join('\n')}</span>
+          text
         )}
         {!editing && (node.link || node.notes) && (
           <span className="mm-node__marks">
@@ -191,7 +203,7 @@ export const NodeView = memo(function NodeView({ item, node, selected, primary, 
           className="mm-badge"
           data-side={side}
           data-open={item.collapsed ? undefined : 'true'}
-          aria-label={item.collapsed ? `Expand ${item.descendants} hidden topics` : 'Collapse branch'}
+          aria-label={item.collapsed ? `Expand ${item.descendants} hidden ${person ? 'people' : 'topics'}` : 'Collapse branch'}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation()
@@ -207,7 +219,7 @@ export const NodeView = memo(function NodeView({ item, node, selected, primary, 
           className="mm-add"
           data-side={side}
           data-offset={item.hasChildren ? 'true' : undefined}
-          aria-label="Add child topic"
+          aria-label={person ? 'Add child' : 'Add child topic'}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation()

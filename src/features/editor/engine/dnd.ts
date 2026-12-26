@@ -16,7 +16,7 @@ export type DropIndicator =
   | { type: 'line'; x1: number; y1: number; x2: number; y2: number }
 
 export type DropTarget =
-  | { kind: 'child'; parentId: string; index?: number; side?: NodeSide; indicator: DropIndicator }
+  | { kind: 'child'; parentId: string; index?: number; side?: NodeSide; coParentId?: string | null; indicator: DropIndicator }
   | { kind: 'free' }
 
 export interface DropQuery {
@@ -87,6 +87,8 @@ export function computeDrop(q: DropQuery): DropTarget | null {
 
   // top-level topics (central + floating) cannot have siblings: always a child drop
   if (!target.parentId) return asChild(target)
+  // on a spouse: a child of the couple
+  if (target.side === 'spouse') return { kind: 'child', parentId: target.parentId, coParentId: target.id, indicator: { type: 'node', id: target.id } }
 
   const parent = nodes[target.parentId]!
   const remaining = parent.children.filter((c) => !blocked.has(c))
@@ -103,7 +105,9 @@ export function computeDrop(q: DropQuery): DropTarget | null {
     const indicator: DropIndicator = horizontalSiblings
       ? { type: 'line', x1: before ? target.x - 8 : target.x + target.w + 8, y1: target.y, x2: before ? target.x - 8 : target.x + target.w + 8, y2: target.y + target.h }
       : { type: 'line', x1: target.x, y1: before ? target.y - 7 : target.y + target.h + 7, x2: target.x + target.w, y2: before ? target.y - 7 : target.y + target.h + 7 }
-    return { kind: 'child', parentId: target.parentId!, index, side: sideForSibling, indicator }
+    // family tree: a sibling has the same two parents
+    const co = nodes[target.id]!.coParentId
+    return { kind: 'child', parentId: target.parentId!, index, side: sideForSibling, ...(target.details ? { coParentId: co } : {}), indicator }
   }
 
   if (hit) {

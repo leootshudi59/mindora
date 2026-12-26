@@ -1,0 +1,182 @@
+import { useEffect, useRef } from 'react'
+import { Baby, Heart, UserPlus, X } from 'lucide-react'
+import { Button } from '@/components/Button'
+import { IconButton } from '@/components/IconButton'
+import { SelectField, TextField } from '@/components/TextField'
+import { useBreakpoint } from '@/hooks/useMediaQuery'
+import { PERSON_PANEL_MIN_CANVAS, useEditorStore } from '@/store/editorStore'
+import type { MindMap, PersonDetails } from '@/types'
+import { cn } from '@/utils/cn'
+import { layoutFor } from './engine/layoutCache'
+import { isFamily, isSpouse, otherParentOf, personIssue, spousesOf, UNNAMED } from './model/family'
+import { canAddParent } from './model/operations'
+
+const nameOf = (map: MindMap, id: string) => map.nodes[id]?.text.trim() || UNNAMED
+
+/** "Spouse of Jean", "Child of Jean and Marie"… */
+function relationOf(map: MindMap, id: string): string {
+  const n = map.nodes[id]!
+  if (!n.parentId) return 'Oldest generation'
+  if (isSpouse(n)) return `Spouse of ${nameOf(map, n.parentId)}`
+  const other = otherParentOf(map.nodes, id)
+  return `Child of ${nameOf(map, n.parentId)}${other ? ` and ${nameOf(map, other)}` : ''}`
+}
+
+function Fields({ map, id }: { map: MindMap; id: string }) {
+  const node = map.nodes[id]!
+  const draft = useEditorStore((s) => (s.editing?.id === id ? s.editing.draft : null))
+  const focusName = useEditorStore((s) => s.personFocus === id)
+  const updatePerson = useEditorStore((s) => s.updatePerson)
+  const addRelative = useEditorStore((s) => s.addRelative)
+  const setOtherParent = useEditorStore((s) => s.setOtherParent)
+  const clearPersonFocus = useEditorStore((s) => s.clearPersonFocus)
+  const nameRef = useRef<HTMLInputElement>(null)
+  // everything typed during one visit of a field is one undo step
+  const visit = useRef(0)
+  const startVisit = () => {
+    visit.current = Date.now()
+  }
+
+  useEffect(() => {
+    if (!focusName) return
+    nameRef.current?.focus({ preventScroll: true })
+    clearPersonFocus()
+  }, [focusName, clearPersonFocus])
+
+  const p = node.person ?? {}
+  const text = (field: 'maidenName' | 'birthPlace' | 'deathPlace') => ({
+    value: p[field] ?? '',
+    onFocus: startVisit,
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) => updatePerson(id, { [field]: e.target.value || undefined }, `${field}:${visit.current}`),
+  })
+  const year = (field: 'birthYear' | 'deathYear') => ({
+    value: p[field] ?? '',
+    inputMode: 'numeric' as const,
+    placeholder: 'Year',
+    onFocus: startVisit,
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
+      const digits = e.target.value.replace(/\D/g, '').slice(0, 4)
+      updatePerson(id, { [field]: Number(digits) || undefined } as Partial<PersonDetails>, `${field}:${visit.current}`)
+    },
+  })
+  const issue = personIssue(node.person)
+  const spouses = node.parentId && !isSpouse(node) ? spousesOf(map.nodes, node.parentId) : []
+
+  return (
+    <>
+      <TextField ref={nameRef} label="Name" value={draft ?? node.text} placeholder={UNNAMED} autoComplete="off" spellCheck={false} onFocus={startVisit} onChange={(e) => updatePerson(id, { name: e.target.value }, `name:${visit.current}`)} />
+      <TextField label="Née (maiden name, if married)" autoComplete="off" spellCheck={false} {...text('maidenName')} />
+      <div className="grid grid-cols-[76px_minmax(0,1fr)] gap-x-2">
+        <TextField label="Birth" aria-label="Year of birth" autoComplete="off" {...year('birthYear')} />
+        <TextField label="Place" aria-label="Place of birth" autoComplete="off" {...text('birthPlace')} />
+        <TextField label="Death" aria-label="Year of death" autoComplete="off" {...year('deathYear')} />
+        <TextField label="Place" aria-label="Place of death" autoComplete="off" {...text('deathPlace')} />
+      </div>
+      {issue && (
+        <p role="alert" className="m-0 mt-2 text-xs font-medium text-danger">
+          {issue}
+        </p>
+      )}
+      {spouses.length > 0 && (
+        <div className="mt-3">
+          <SelectField label="Other parent" value={otherParentOf(map.nodes, id) ?? ''} onChange={(e) => setOtherParent(id, e.target.value || null)}>
+            {spouses.map((s) => (
+              <option key={s} value={s}>
+                {nameOf(map, s)}
+              </option>
+            ))}
+            <option value="">Unknown</option>
+          </SelectField>
+        </div>
+      )}
+      <div className="mt-3 flex gap-1 border-t border-line pt-2">
+        <Button type="button" variant="ghost" size="sm" className="flex-1" icon={<Heart size={16} />} aria-label="Add spouse" onClick={() => addRelative('spouse', id)}>
+          Spouse
+        </Button>
+        <Button type="button" variant="ghost" size="sm" className="flex-1" icon={<Baby size={16} />} aria-label="Add child" onClick={() => addRelative('child', id)}>
+          Child
+        </Button>
+        {canAddParent(map.nodes, id) && (
+          <Button type="button" variant="ghost" size="sm" className="flex-1" icon={<UserPlus size={16} />} aria-label="Add parent" onClick={() => addRelative('parent', id)}>
+            Parent
+          </Button>
+        )}
+      </div>
+    </>
+  )
+}
+
+/**
+ * Family tree: the details of the selected person. Clicking a person opens it; it is not modal, so the
+ * tree stays usable and every change is visible at once.
+ */
+export function PersonPanel() {
+  const map = useEditorStore((s) => s.map)
+  const id = useEditorStore((s) => (s.personOpen && !s.drag && s.selectedIds.length === 1 ? s.selectedId : null))
+  const setOpen = useEditorStore((s) => s.setPersonOpen)
+  const phone = useBreakpoint() === 'phone'
+  const ref = useRef<HTMLElement>(null)
+  const shown = isFamily(map) && id && map!.nodes[id] ? id : null
+
+  // Keep everyone reachable next to the panel: a tree that was entirely in view stays entirely in view,
+  // otherwise (zoomed in) only the person is brought back. Delayed after a click so that a double-click still lands on it.
+  useEffect(() => {
+    if (!shown) return
+    const added = useEditorStore.getState().personFocus === shown
+    const t = setTimeout(
+      () => {
+        const s = useEditorStore.getState()
+        const panel = ref.current
+        const layout = s.map && layoutFor(s.map)
+        const it = layout?.items[shown]
+        if (!layout || !it || !panel || s.drag || s.selectedId !== shown) return
+        const c = s.camera
+        const onScreen = (x: number, y: number, w: number, h: number) => ({ l: c.x + x * c.k, t: c.y + y * c.k, r: c.x + (x + w) * c.k, b: c.y + (y + h) * c.k })
+        const area = phone ? { l: 12, t: 124, r: s.canvas.w - 12, b: panel.offsetTop - 16 } : { l: 24, t: 76, r: panel.offsetLeft - 24, b: s.canvas.h - 76 }
+        const { bounds } = layout
+        const tree = onScreen(bounds.minX, bounds.minY, bounds.maxX - bounds.minX, bounds.maxY - bounds.minY)
+        const allInView = tree.l >= 0 && tree.t >= 0 && tree.r <= s.canvas.w && tree.b <= s.canvas.h
+        const fits = tree.r - tree.l <= area.r - area.l && tree.b - tree.t <= area.b - area.t
+        if (allInView && !fits && s.canvas.w >= PERSON_PANEL_MIN_CANVAS) {
+          s.fit()
+          return
+        }
+        const box = allInView && fits ? tree : onScreen(it.x, it.y, it.w, it.h)
+        const dx = Math.max(area.l - box.l, Math.min(0, area.r - box.r))
+        const dy = Math.max(area.t - box.t, Math.min(0, area.b - box.b))
+        if (dx || dy) s.setCamera({ ...c, x: c.x + dx, y: c.y + dy }, true)
+      },
+      added ? 0 : 260,
+    )
+    return () => clearTimeout(t)
+  }, [shown, phone])
+
+  if (!shown || !map) return null
+  return (
+    <aside
+      ref={ref}
+      data-person-panel
+      aria-label="Person"
+      className={cn('mm-float absolute flex flex-col overflow-hidden', phone ? 'inset-x-3 bottom-[calc(68px+env(safe-area-inset-bottom))] max-h-[42dvh]' : 'top-[68px] right-3 max-h-[calc(100%-136px)] w-[300px]')}
+      style={{ zIndex: 'var(--mm-z-panel)' as unknown as number }}
+      onPointerDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') setOpen(false)
+        else if (e.key === 'Enter' && e.target instanceof HTMLInputElement) e.target.blur()
+      }}
+    >
+      <header className="flex items-start gap-2 pt-3 pr-2 pb-2 pl-4">
+        <div className="min-w-0 flex-1">
+          <h2 className="m-0 text-sm leading-5 font-bold">Person</h2>
+          <p className="m-0 truncate text-xs text-ink-3">{relationOf(map, shown)}</p>
+        </div>
+        <IconButton label="Close" size="sm" noTooltip onClick={() => setOpen(false)}>
+          <X size={16} />
+        </IconButton>
+      </header>
+      <div className="overflow-y-auto px-4 pb-3">
+        <Fields key={shown} map={map} id={shown} />
+      </div>
+    </aside>
+  )
+}

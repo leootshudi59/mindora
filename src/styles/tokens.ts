@@ -53,6 +53,8 @@ export const nodeMetrics = {
   root: { font: 20, weight: 700, padX: 26, padY: 14, maxWidth: 260, radius: 28 },
   main: { font: 16, weight: 600, padX: 16, padY: 9, maxWidth: 240, radius: 10 },
   sub: { font: 14, weight: 500, padX: 6, padY: 6, maxWidth: 220, radius: 6 },
+  /** a person of a family tree: the name, then smaller lines for the facts */
+  person: { font: 15, weight: 600, padX: 16, padY: 10, minWidth: 132, minHeight: 48, maxWidth: 240, radius: 10, detailFont: 12, detailWeight: 500, detailLine: 16 },
   lineHeight: 1.3,
   /** horizontal distance parent → child */
   gapX: { root: 76, main: 52, sub: 40 },

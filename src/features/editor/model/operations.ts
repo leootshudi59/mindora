@@ -8,6 +8,7 @@ import type {
   NodeIcon,
   NodeSide,
   NodeStyle,
+  PersonDetails,
   Point,
 } from '@/types'
 import { uid } from '@/utils/id'
@@ -22,6 +23,7 @@ import {
   type Doc,
   type NodeMap,
 } from '@/utils/tree'
+import { hasOffspring, isSpouse, offspringOf, onlySpouse, otherParentOf, partnerOf, spousesOf } from './family'
 import { sanitizeUrl } from './normalize'
 
 /**
@@ -33,7 +35,8 @@ import { sanitizeUrl } from './normalize'
  *  - `children` ↔ `parentId` agree, and `order` mirrors the index in `children`;
  *  - the central topic is never removed or re-parented;
  *  - a topic can never end up inside its own subtree (no cycles);
- *  - floating topics are top-level topics (`parentId === null`) with a manual position.
+ *  - floating topics are top-level topics (`parentId === null`) with a manual position;
+ *  - family trees: a spouse never has children — they hang from its partner (see `family.ts`).
  */
 
 /* ------------------------------------------------------------------ */
@@ -69,9 +72,20 @@ const without = (arr: readonly string[], id: string) => arr.filter((x) => x !== 
 /* Creation                                                            */
 /* ------------------------------------------------------------------ */
 
-export function addChild(nodes: NodeMap, parentId: string, text = '', opts: { index?: number; side?: NodeSide } = {}): { nodes: NodeMap; id: string } {
+/** Family tree: a child without a stated other parent gets the one that was chosen for it. */
+function withOtherParent(n: MindMapNode, co: string | null | undefined): MindMapNode {
+  if (n.coParentId === co) return n
+  const next = { ...n }
+  if (co === undefined) delete next.coParentId
+  else next.coParentId = co
+  return next
+}
+
+/** Adds a child. On a spouse, the child is attached to the couple: it hangs from the partner and names the spouse as other parent. */
+export function addChild(nodes: NodeMap, onId: string, text = '', opts: { index?: number; side?: NodeSide; coParentId?: string | null } = {}): { nodes: NodeMap; id: string } {
+  const parentId = partnerOf(nodes, onId)
   const parent = nodes[parentId]!
-  const child = createNode(parentId, text, 0)
+  const child = withOtherParent(createNode(parentId, text, 0), 'coParentId' in opts ? opts.coParentId : parentId !== onId ? onId : onlySpouse(nodes, parentId))
   if (opts.side) child.side = opts.side
   const at = opts.index === undefined ? parent.children.length : Math.min(Math.max(0, opts.index), parent.children.length)
   const kids = [...parent.children.slice(0, at), child.id, ...parent.children.slice(at)]
@@ -81,13 +95,83 @@ export function addChild(nodes: NodeMap, parentId: string, text = '', opts: { in
 
 export function addSibling(nodes: NodeMap, id: string, text = '', where: 'after' | 'before' = 'after'): { nodes: NodeMap; id: string } {
   const node = nodes[id]!
-  if (!node.parentId) return addChild(nodes, id, text) // the central / a floating topic has no siblings
+  // the central / a floating topic has no siblings, and neither has a spouse (its family is not in this tree)
+  if (!node.parentId || isSpouse(node)) return addChild(nodes, id, text)
   const parent = nodes[node.parentId]!
   const at = parent.children.indexOf(id) + (where === 'after' ? 1 : 0)
-  const res = addChild(nodes, parent.id, text, { index: at })
+  const res = addChild(nodes, parent.id, text, { index: at, coParentId: node.coParentId })
   // a sibling stays on the same side of the central topic
   if (node.side) res.nodes[res.id] = { ...res.nodes[res.id]!, side: node.side }
   return res
+}
+
+/* ------------------------------------------------------------------ */
+/* Family trees                                                        */
+/* ------------------------------------------------------------------ */
+
+/** Adds a spouse beside a person (or, on a spouse, beside its partner). */
+export function addSpouse(nodes: NodeMap, onId: string, text = ''): { nodes: NodeMap; id: string } {
+  const personId = partnerOf(nodes, onId)
+  const spouses = spousesOf(nodes, personId)
+  const spouse: MindMapNode = { ...createNode(personId, text, 0), relation: 'spouse' }
+  const next: NodeMap = { ...nodes, [spouse.id]: spouse }
+  // the children of a first marriage must not become ambiguous when a second one is added
+  if (spouses.length === 1) for (const c of offspringOf(nodes, personId)) if (next[c]!.coParentId === undefined) next[c] = withOtherParent(next[c]!, spouses[0])
+  return { id: spouse.id, nodes: setChildren(next, personId, [...spouses, spouse.id, ...offspringOf(nodes, personId)]) }
+}
+
+/** Can a parent be added? Not when both are known, and not for a spouse (whose family is not in this tree). */
+export function canAddParent(nodes: NodeMap, id: string): boolean {
+  const n = nodes[id]
+  return !!n && !isSpouse(n) && (n.parentId === null || otherParentOf(nodes, id) === null)
+}
+
+/**
+ * Adds a parent. Above the oldest person of a tree it becomes the new top of that tree; otherwise it is
+ * the missing other parent, i.e. a spouse of the one already there.
+ */
+export function addParent(doc: Doc, id: string, text = ''): { doc: Doc; id: string } | null {
+  if (!canAddParent(doc.nodes, id)) return null
+  const n = doc.nodes[id]!
+  if (n.parentId) {
+    const res = addSpouse(doc.nodes, n.parentId, text)
+    return { id: res.id, doc: { ...doc, nodes: { ...res.nodes, [id]: withOtherParent(res.nodes[id]!, res.id) } } }
+  }
+  const parent: MindMapNode = { ...createNode(null, text, n.order), children: [id] }
+  if (id !== doc.rootId) Object.assign(parent, { layoutMode: 'manual', position: { x: n.position?.x ?? 0, y: (n.position?.y ?? 0) - 120 } })
+  const child: MindMapNode = { ...n, parentId: parent.id, order: 0, layoutMode: 'auto' }
+  delete child.position
+  return { id: parent.id, doc: { ...doc, rootId: id === doc.rootId ? parent.id : doc.rootId, nodes: { ...doc.nodes, [parent.id]: parent, [id]: child } } }
+}
+
+export function setPerson(nodes: NodeMap, id: string, patch: Partial<PersonDetails>): NodeMap {
+  const n = nodes[id]
+  if (!n) return nodes
+  const next = { ...n }
+  const person = prune({ ...n.person, ...patch })
+  if (person) next.person = person
+  else delete next.person
+  return { ...nodes, [id]: next }
+}
+
+/** Says who the other parent of a child is (`null` = unknown). */
+export function setOtherParent(nodes: NodeMap, childId: string, co: string | null): NodeMap {
+  const n = nodes[childId]
+  if (!n?.parentId || isSpouse(n) || (co !== null && !spousesOf(nodes, n.parentId).includes(co))) return nodes
+  return { ...nodes, [childId]: withOtherParent(n, co) }
+}
+
+/** When spouses leave a person, their children stay — with an unknown other parent if other spouses remain. */
+function forgetSpouses(nodes: NodeMap, personId: string, gone: ReadonlySet<string>): NodeMap {
+  let out = nodes
+  const co = spousesOf(nodes, personId).length ? null : undefined
+  for (const c of offspringOf(nodes, personId)) {
+    const n = nodes[c]!
+    if (!n.coParentId || !gone.has(n.coParentId)) continue
+    if (out === nodes) out = { ...nodes }
+    out[c] = withOtherParent(n, co)
+  }
+  return out
 }
 
 /** Creates a floating topic: an independent topic anywhere on the canvas. */
@@ -125,7 +209,7 @@ export function removeNodes(doc: Doc, ids: readonly string[]): { doc: Doc; next:
   let nodes: NodeMap = {}
   for (const k in doc.nodes) if (!drop.has(k)) nodes[k] = doc.nodes[k]!
   const touched = new Set(roots.map((r) => doc.nodes[r]!.parentId).filter((p): p is string => !!p))
-  for (const p of touched) nodes = setChildren(nodes, p, doc.nodes[p]!.children.filter((c) => !drop.has(c)))
+  for (const p of touched) nodes = forgetSpouses(setChildren(nodes, p, doc.nodes[p]!.children.filter((c) => !drop.has(c))), p, drop)
   nodes = renumberFloatingTopics(nodes, doc.rootId)
   const connections = doc.connections.filter((c) => !drop.has(c.fromId) && !drop.has(c.toId))
   const boundaries = doc.boundaries
@@ -140,7 +224,7 @@ export function removeNodes(doc: Doc, ids: readonly string[]): { doc: Doc; next:
 
 /** Duplicates subtrees right after their originals. Floating topics are copied next to themselves. */
 export function duplicateNodes(doc: Doc, ids: readonly string[]): { doc: Doc; ids: string[] } | null {
-  const roots = topLevelIds(doc.nodes, ids.filter((id) => id !== doc.rootId))
+  const roots = topLevelIds(doc.nodes, ids.filter((id) => id !== doc.rootId)).filter((id) => !isSpouse(doc.nodes[id]))
   if (!roots.length) return null
   let nodes = doc.nodes
   const created: string[] = []
@@ -180,6 +264,8 @@ export interface MoveTarget {
   index?: number
   /** Side of the central topic, when the parent is the central topic. */
   side?: NodeSide
+  /** Family tree: the other parent (a spouse of the parent). Default: unchanged under the same parent, else the only spouse. */
+  coParentId?: string | null
 }
 
 /** Can `ids` be moved under `parentId` without creating a cycle or touching the central topic? */
@@ -196,8 +282,11 @@ export function canMoveUnder(nodes: NodeMap, rootId: string, ids: readonly strin
  * Moves topics (with all their descendants) under `target.parentId`. Works for attached topics and for
  * floating ones (which become part of the tree). Returns `null` when the move is not allowed.
  */
-export function moveNodes(doc: Doc, ids: readonly string[], target: MoveTarget): Doc | null {
-  const moving = topLevelIds(doc.nodes, ids)
+export function moveNodes(doc: Doc, ids: readonly string[], to: MoveTarget): Doc | null {
+  // a couple moves as one: dragging a spouse moves its partner, dropping on a spouse targets the couple
+  const moving = topLevelIds(doc.nodes, ids.map((id) => partnerOf(doc.nodes, id)))
+  const parentId = partnerOf(doc.nodes, to.parentId)
+  const target: MoveTarget = parentId === to.parentId ? to : { ...to, parentId, coParentId: to.parentId }
   if (!moving.length || !canMoveUnder(doc.nodes, doc.rootId, moving, target.parentId)) return null
   let nodes = doc.nodes
   const oldParents = new Set<string>()
@@ -217,7 +306,8 @@ export function moveNodes(doc: Doc, ids: readonly string[], target: MoveTarget):
     delete n.position
     if (target.side && target.parentId === doc.rootId) n.side = target.side
     else delete n.side
-    nodes[id] = n
+    const co = 'coParentId' in target ? target.coParentId : doc.nodes[id]!.parentId === target.parentId ? n.coParentId : onlySpouse(doc.nodes, target.parentId)
+    nodes[id] = withOtherParent(n, co)
   }
   nodes = setChildren(nodes, target.parentId, kids)
   nodes = renumberFloatingTopics(nodes, doc.rootId)
@@ -231,7 +321,9 @@ export function detachToFloating(doc: Doc, id: string, position: Point): Doc | n
   let nodes = setChildren(doc.nodes, n.parentId, without(doc.nodes[n.parentId]!.children, id))
   const f: MindMapNode = { ...nodes[id]!, parentId: null, order: floatingIds(nodes, doc.rootId).length + 1, layoutMode: 'manual', position: { ...position } }
   delete f.side
-  nodes = { ...nodes, [id]: f }
+  delete f.relation
+  delete f.coParentId
+  nodes = forgetSpouses({ ...nodes, [id]: f }, n.parentId, new Set([id]))
   return { ...doc, nodes: renumberFloatingTopics(nodes, doc.rootId) }
 }
 
@@ -260,36 +352,38 @@ export function setPositions(nodes: NodeMap, positions: Record<string, Point>): 
   return out
 }
 
+/** Siblings a topic can trade places with: in a family tree, those of the same couple. */
+export function peersOf(nodes: NodeMap, id: string): string[] {
+  const n = nodes[id]
+  if (!n?.parentId || isSpouse(n)) return []
+  const co = otherParentOf(nodes, id)
+  return offspringOf(nodes, n.parentId).filter((c) => otherParentOf(nodes, c) === co)
+}
+
 /** Moves a topic up / down among its siblings. */
 export function reorder(doc: Doc, id: string, delta: -1 | 1): Doc | null {
-  const n = doc.nodes[id]
-  if (!n?.parentId) return null
-  const sibs = doc.nodes[n.parentId]!.children
-  const at = sibs.indexOf(id)
-  const to = at + delta
-  if (to < 0 || to >= sibs.length) return null
-  const kids = [...sibs]
-  kids.splice(at, 1)
-  kids.splice(to, 0, id)
-  return { ...doc, nodes: setChildren(doc.nodes, n.parentId, kids) }
+  const peers = peersOf(doc.nodes, id)
+  const swap = peers[peers.indexOf(id) + delta]
+  if (!peers.length || !swap) return null
+  const parentId = doc.nodes[id]!.parentId!
+  const kids = doc.nodes[parentId]!.children.map((c) => (c === id ? swap : c === swap ? id : c))
+  return { ...doc, nodes: setChildren(doc.nodes, parentId, kids) }
 }
 
 export function indentNode(doc: Doc, id: string): Doc | null {
-  const node = doc.nodes[id]
-  if (!node?.parentId) return null
-  const parent = doc.nodes[node.parentId]!
-  const at = parent.children.indexOf(id)
+  const peers = peersOf(doc.nodes, id)
+  const at = peers.indexOf(id)
   if (at <= 0) return null
-  return moveNodes(doc, [id], { parentId: parent.children[at - 1]! })
+  return moveNodes(doc, [id], { parentId: peers[at - 1]! })
 }
 
 export function outdentNode(doc: Doc, id: string): Doc | null {
   const node = doc.nodes[id]
-  if (!node?.parentId) return null
+  if (!node?.parentId || isSpouse(node)) return null
   const parent = doc.nodes[node.parentId]!
   if (!parent.parentId) return null
   const grand = doc.nodes[parent.parentId]!
-  return moveNodes(doc, [id], { parentId: grand.id, index: grand.children.indexOf(parent.id) + 1 })
+  return moveNodes(doc, [id], { parentId: grand.id, index: grand.children.indexOf(parent.id) + 1, coParentId: parent.coParentId })
 }
 
 /* ------------------------------------------------------------------ */
@@ -390,7 +484,7 @@ export function setCollapsed(nodes: NodeMap, ids: readonly string[], collapsed: 
   const out = { ...nodes }
   for (const id of ids) {
     const n = out[id]
-    if (n && n.children.length && !!n.collapsed !== collapsed) out[id] = { ...n, collapsed }
+    if (n && hasOffspring(nodes, id) && !!n.collapsed !== collapsed) out[id] = { ...n, collapsed }
   }
   return out
 }
@@ -402,7 +496,8 @@ export function setCollapsedDeep(nodes: NodeMap, id: string, collapsed: boolean,
 /** Expand every ancestor so `id` becomes visible. */
 export function revealNode(nodes: NodeMap, id: string): NodeMap {
   let out = nodes
-  for (const a of ancestorsOf(nodes, id)) {
+  // a spouse is visible as soon as its partner is
+  for (const a of ancestorsOf(nodes, partnerOf(nodes, id))) {
     const p = out[a]!
     if (p.collapsed) out = { ...out, [a]: { ...p, collapsed: false } }
   }
@@ -417,7 +512,7 @@ export function showLevels(doc: Doc, level: number): NodeMap {
   const out = { ...doc.nodes }
   const walk = (id: string, depth: number) => {
     const n = out[id]!
-    if (n.children.length) {
+    if (hasOffspring(out, id)) {
       const collapsed = depth >= level
       if (!!n.collapsed !== collapsed) out[id] = { ...n, collapsed }
       for (const c of n.children) walk(c, depth + 1)

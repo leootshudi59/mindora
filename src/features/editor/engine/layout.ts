@@ -2,6 +2,7 @@ import type { BranchLayout, BranchLineStyle, DashStyle, LineShape, MindMapLayout
 import { nodeMetrics } from '@/styles/tokens'
 import { readableOn } from '@/utils/color'
 import { floatingIds } from '@/utils/tree'
+import { computeFamilyLayout } from './familyLayout'
 import { measureEpoch, measureNode, type NodeKind } from './measure'
 import { getTheme, type Theme } from './themes'
 
@@ -35,7 +36,7 @@ export interface ResolvedStyle {
 }
 
 /** Where a topic sits relative to its parent (decides which side the incoming branch attaches to). */
-export type Side = 'left' | 'right' | 'down' | 'list' | 'center'
+export type Side = 'left' | 'right' | 'down' | 'list' | 'center' | 'spouse'
 /** Direction in which the children of a topic grow. */
 export type Dir = 'right' | 'left' | 'down' | 'list' | 'both'
 
@@ -63,6 +64,10 @@ export interface LayoutItem {
   floating: boolean
   /** Id of the top of the tree (central topic or floating topic) the item belongs to. */
   treeRoot: string
+  /** Family tree only: the facts written under the name (possibly none). Its presence marks a person. */
+  details?: string[]
+  /** Family tree only: where the branch to a child leaves its parents, relative to the parent's top-left corner. */
+  descent?: { dx: number; dy: number; bus: number }
 }
 
 export interface Bounds {
@@ -207,6 +212,7 @@ const LIST_INDENT = 28
 const LIST_GAP = 8
 
 export function computeLayout(input: LayoutInput): LayoutResult {
+  if (input.layout === 'family') return computeFamilyLayout(input)
   const { nodes, rootId, layout, themeId, override } = input
   const theme = getTheme(themeId)
   const items: Record<string, LayoutItem> = {}

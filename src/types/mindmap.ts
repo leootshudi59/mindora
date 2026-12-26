@@ -40,13 +40,15 @@ export interface Viewport {
  * - `org`    — Organization chart (top-down)
  * - `list`   — Indented list
  * - `manual` — Manual layout: topics keep the position they were dragged to
+ * - `family` — Family tree: generations top-down, couples side by side. Unlike the others it is a *project
+ *              type* chosen at creation (its topics are people), so it cannot be switched to or from.
  */
-export type MindMapLayout = 'map' | 'right' | 'left' | 'org' | 'list' | 'manual'
+export type MindMapLayout = 'map' | 'right' | 'left' | 'org' | 'list' | 'manual' | 'family'
 /** @deprecated step-1 name, kept as an alias. */
 export type LayoutType = MindMapLayout
 
 /** Layouts that can be applied to a single branch (a branch always grows from its own topic). */
-export type BranchLayout = Exclude<MindMapLayout, 'map' | 'manual'>
+export type BranchLayout = Exclude<MindMapLayout, 'map' | 'manual' | 'family'>
 
 export type ThemeId = 'classic' | 'vivid' | 'ocean' | 'forest' | 'sunset' | 'mono' | 'night'
 
@@ -125,6 +127,16 @@ export interface MindMapAsset {
 /* Nodes, connections, boundaries                                      */
 /* ------------------------------------------------------------------ */
 
+/** Facts about a person of a family tree (the name is the text of the topic). Everything is optional. */
+export interface PersonDetails {
+  /** Birth name of a married woman — shown as "née …". */
+  maidenName?: string
+  birthYear?: number
+  birthPlace?: string
+  deathYear?: number
+  deathPlace?: string
+}
+
 export type NodeSide = 'left' | 'right'
 export type NodeLayoutMode = 'auto' | 'manual'
 
@@ -156,6 +168,15 @@ export interface MindMapNode {
   notes?: string
   /** Hyperlink (http, https or mailto only). */
   link?: string
+  /** Family tree: facts about the person. */
+  person?: PersonDetails
+  /** Family tree: this person is the spouse of its parent topic (drawn beside it), not a child. Never has children. */
+  relation?: 'spouse'
+  /**
+   * Family tree: the other parent of a child — the id of a spouse of its parent topic.
+   * `null` = explicitly unknown; absent = the only spouse, if there is exactly one.
+   */
+  coParentId?: string | null
   /** Reserved for V2. */
   media?: NodeMedia[]
   /** Free-form data owned by future versions / plug-ins; preserved by import, export and migration. */

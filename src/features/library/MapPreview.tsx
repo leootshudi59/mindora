@@ -42,6 +42,16 @@ export const MapPreview = memo(function MapPreview({ map, className }: Props) {
       {layout.order.map((id) => {
         const it = layout.items[id]!
         const s = it.style
+        if (it.details) {
+          return (
+            <g key={id}>
+              <rect x={it.x} y={it.y} width={it.w} height={it.h} rx={Math.min(s.radius, it.h / 2)} fill={s.fill ?? 'transparent'} stroke={s.border ?? undefined} strokeWidth={s.border ? s.borderWidth : 0} />
+              <text x={it.x + it.w / 2} y={it.y + it.h / 2} textAnchor="middle" dominantBaseline="central" fontSize={s.fontSize} fontWeight={s.fontWeight} fill={s.color} fontFamily="var(--mm-font)">
+                {it.lines[0]}
+              </text>
+            </g>
+          )
+        }
         if (it.kind === 'sub') {
           return (
             <g key={id}>

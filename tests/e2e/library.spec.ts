@@ -35,9 +35,9 @@ test.describe('Library', () => {
     await expect(page.getByText('E2E created map').first()).toBeVisible()
   })
 
-  test('creates maps from the four templates', async ({ page }) => {
+  test('creates maps from the five templates', async ({ page }) => {
     const ui = pageOf(page)
-    for (const [id, centre] of [['brainstorming', 'Brainstorming'], ['project', 'Project name'], ['notes', 'Topic'], ['org', 'CEO']] as const) {
+    for (const [id, centre] of [['brainstorming', 'Brainstorming'], ['project', 'Project name'], ['notes', 'Topic'], ['org', 'CEO'], ['family', 'Grandfather']] as const) {
       await page.goto('/maps')
       await ui.newMapViaDialog(`T ${id}`, { template: id })
       await expect(page.locator('.mm-node', { hasText: centre }).first()).toBeVisible()
