@@ -177,6 +177,7 @@ export function MapView() {
         {edges.map((e) => (
           <EdgePath key={e.id} e={e} opacity={isHidden(e.id) ? 0 : isDim(e.id) ? 0.2 : 1} />
         ))}
+        {edges.map((e) => e.rings && <path key={e.id} className="mm-edge" data-rings={e.id} d={e.rings.d} fill={e.rings.fill} stroke={e.rings.color} strokeWidth={2} style={{ opacity: isHidden(e.id) ? 0 : isDim(e.id) ? 0.2 : 1 }} />)}
         {connections.map((c) => {
           const conn = map.connections.find((x) => x.id === c.id)
           const hidden = conn ? isHidden(conn.fromId) || isHidden(conn.toId) : false

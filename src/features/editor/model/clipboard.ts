@@ -2,7 +2,7 @@ import type { MindMapConnection, MindMapNode, Point } from '@/types'
 import { uid } from '@/utils/id'
 import { dfsOrder, floatingIds, topLevelIds, type Doc, type NodeMap } from '@/utils/tree'
 import { onlySpouse, partnerOf } from './family'
-import { setChildren, renumberFloatingTopics } from './operations'
+import { setChildren, setMe, renumberFloatingTopics } from './operations'
 
 /**
  * Copy / cut / paste of topics.
@@ -144,6 +144,7 @@ export function pasteClip(doc: Doc, payload: ClipPayload, to: PasteTarget): { do
       delete n.side
       n.layoutMode = 'auto'
       delete n.relation // a pasted person is a child, whatever they were before
+      delete n.marriage
       if (other) n.coParentId = other
       nodes[id] = n
     }
@@ -158,11 +159,15 @@ export function pasteClip(doc: Doc, payload: ClipPayload, to: PasteTarget): { do
       const id = make(r, null, start + i)
       const n: MindMapNode = { ...nodes[id]!, layoutMode: 'manual', position: { x: base.x + i * 24, y: base.y + i * 24 } }
       delete n.relation
+      delete n.marriage
       nodes[id] = n
       r.children.forEach(relink)
       created.push(id)
     })
   }
+  // someone cut and pasted is still me; a copy is not
+  const me = [...Object.values(doc.nodes), ...[...refToId.values()].map((id) => nodes[id]!)].find((n) => n.person?.isMe)
+  if (me) nodes = setMe(nodes, me.id)
   nodes = renumberFloatingTopics(nodes, doc.rootId)
   const extra: MindMapConnection[] = payload.connections
     .filter((c) => refToId.has(c.from) && refToId.has(c.to))

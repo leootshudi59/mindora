@@ -137,6 +137,15 @@ export interface PersonDetails {
   birthPlace?: string
   deathYear?: number
   deathPlace?: string
+  /** The person who draws the tree. At most one per map. */
+  isMe?: true
+}
+
+/** The marriage of a couple. Its presence is what says "married"; both facts are optional. */
+export interface Marriage {
+  /** As written by the user: "1998", "12 June 1998", "about 1850"… */
+  date?: string
+  place?: string
 }
 
 export type NodeSide = 'left' | 'right'
@@ -183,6 +192,8 @@ export interface MindMapNode {
    * `null` = explicitly unknown; absent = the only spouse, if there is exactly one.
    */
   coParentId?: string | null
+  /** Family tree, on a `spouse` only: its marriage with the person it is attached to. Absent = a couple, not married. */
+  marriage?: Marriage
   /** Reserved for V2. */
   media?: NodeMedia[]
   /** Free-form data owned by future versions / plug-ins; preserved by import, export and migration. */

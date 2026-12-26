@@ -49,6 +49,9 @@ export const swatches = [
 ] as const
 
 /** Geometry of the mind-map renderer (px at 100 % zoom). */
+/** family tree: the line and the rings of a married couple */
+export const marriageColor = { light: '#c08a00', dark: '#ffd166' } as const
+
 export const nodeMetrics = {
   root: { font: 20, weight: 700, padX: 26, padY: 14, maxWidth: 260, radius: 28 },
   main: { font: 16, weight: 600, padX: 16, padY: 9, maxWidth: 240, radius: 10 },

@@ -8,7 +8,7 @@ import { PERSON_PANEL_MIN_CANVAS, useEditorStore } from '@/store/editorStore'
 import type { MindMap, PersonDetails } from '@/types'
 import { cn } from '@/utils/cn'
 import { layoutFor } from './engine/layoutCache'
-import { bloodParentOf, isFamily, isSpouse, otherParentOf, personIssue, spousesOf, UNNAMED } from './model/family'
+import { bloodParentOf, isFamily, isSpouse, otherParentOf, partnerOf, personIssue, spousesOf, UNNAMED } from './model/family'
 import { canAddParent } from './model/operations'
 
 const nameOf = (map: MindMap, id: string) => map.nodes[id]?.text.trim() || UNNAMED
@@ -24,6 +24,15 @@ function relationOf(map: MindMap, id: string): string {
   return `${isSpouse(n) ? 'Spouse' : 'Parent'} of ${nameOf(map, n.parentId)}${childOf ? ` · c${childOf}` : ''}`
 }
 
+function Check({ label, checked, onChange }: { label: string; checked: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <label className="mb-3 flex items-center gap-2.5 text-sm font-medium">
+      <input type="checkbox" className="size-4 shrink-0 accent-[var(--mm-brand)]" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span className="min-w-0 truncate">{label}</span>
+    </label>
+  )
+}
+
 function Fields({ map, id }: { map: MindMap; id: string }) {
   const node = map.nodes[id]!
   const draft = useEditorStore((s) => (s.editing?.id === id ? s.editing.draft : null))
@@ -31,6 +40,8 @@ function Fields({ map, id }: { map: MindMap; id: string }) {
   const updatePerson = useEditorStore((s) => s.updatePerson)
   const addRelative = useEditorStore((s) => s.addRelative)
   const setOtherParent = useEditorStore((s) => s.setOtherParent)
+  const setMe = useEditorStore((s) => s.setMe)
+  const updateMarriage = useEditorStore((s) => s.updateMarriage)
   const clearPersonFocus = useEditorStore((s) => s.clearPersonFocus)
   const nameRef = useRef<HTMLInputElement>(null)
   // everything typed during one visit of a field is one undo step
@@ -64,10 +75,13 @@ function Fields({ map, id }: { map: MindMap; id: string }) {
   const issue = personIssue(node.person)
   const parent = bloodParentOf(map.nodes, id)
   const spouses = parent ? spousesOf(map.nodes, parent) : []
+  // the couples this person is in; each one is described by its attached spouse
+  const couples = isSpouse(node) ? [id] : spousesOf(map.nodes, id)
 
   return (
     <>
       <TextField ref={nameRef} label="Name" value={draft ?? node.text} placeholder={UNNAMED} autoComplete="off" spellCheck={false} onFocus={startVisit} onChange={(e) => updatePerson(id, { name: e.target.value }, `name:${visit.current}`)} />
+      <Check label="This is me" checked={!!p.isMe} onChange={(on) => setMe(on ? id : null)} />
       <div className="mb-3">
         <SelectField label="Sex" value={p.sex ?? ''} onChange={(e) => updatePerson(id, { sex: (e.target.value || undefined) as PersonDetails['sex'] }, `sex:${Date.now()}`)}>
           <option value="">Not specified</option>
@@ -87,6 +101,28 @@ function Fields({ map, id }: { map: MindMap; id: string }) {
           {issue}
         </p>
       )}
+      {couples.map((c) => {
+        const marriage = map.nodes[c]!.marriage
+        const other = nameOf(map, c === id ? partnerOf(map.nodes, c) : c)
+        const field = (key: 'date' | 'place') => ({
+          value: marriage?.[key] ?? '',
+          autoComplete: 'off',
+          spellCheck: false,
+          onFocus: startVisit,
+          onChange: (e: React.ChangeEvent<HTMLInputElement>) => updateMarriage(c, { [key]: e.target.value || undefined }, `${key}:${visit.current}`),
+        })
+        return (
+          <div key={c} className="mt-3">
+            <Check label={`Married to ${other}`} checked={!!marriage} onChange={(on) => updateMarriage(c, on ? {} : null, `married:${Date.now()}`)} />
+            {marriage && (
+              <div className="grid grid-cols-2 gap-x-2">
+                <TextField label="Marriage" aria-label={`Date of marriage with ${other}`} placeholder="Date or year" {...field('date')} />
+                <TextField label="Place" aria-label={`Place of marriage with ${other}`} {...field('place')} />
+              </div>
+            )}
+          </div>
+        )
+      })}
       {spouses.length > 0 && (
         <div className="mt-3">
           <SelectField label="Other parent" value={otherParentOf(map.nodes, id) ?? ''} onChange={(e) => setOtherParent(id, e.target.value || null)}>

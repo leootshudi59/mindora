@@ -59,7 +59,9 @@ the *New mind map* dialog. **Saved on this device** (bottom of the sidebar) open
   thickness / shape / dashes, font size, bold, italic, reset. Seven themes in the top-left *Themes* button.
 - **Family trees** (*New → Family tree*): one row per generation, couples side by side, children hanging from the marriage line
   of their two parents. **Click a person** to open their details: name, sex (♂ / ♀ after the name), maiden name (*née …*), year and place of birth, year and
-  place of death — all optional, shown in the box as you type. The same panel adds a spouse, a child or a parent (also
+  place of death — all optional, shown in the box as you type. *This is me* marks one person of the tree with a **Me** tag. *Married to …*
+  records a marriage with its date (free text: a year or a full date) and place, shown as *⚭ 1998, Lille*; a married couple has a gold line with two rings,
+  any other couple keeps the plain line. The same panel adds a spouse, a child or a parent (also
   above someone who married in, up through their own ancestors) and says who
   the *other parent* is after a remarriage. Deleting a spouse never deletes the children. When lines would cross, people
   are drawn in another order (siblings, side of a spouse, side of a family) to cross as little as possible; otherwise your order is kept. The kind of project is chosen at
@@ -139,13 +141,13 @@ no gradients, no glassmorphism. Step 2 added behaviour, not a new look — see t
 
 ### Data model (`src/types/mindmap.ts`)
 `MindMap` (with `schemaVersion`) holds `nodes` (`MindMapNode`: id, `parentId`, sibling `order`, text, `children`,
-`collapsed`, `side`, `layoutMode` auto | manual, `position`, branch `layout`, `style`, `branchColor`, icon, `notes`, `link`; in family trees `person`, `relation`, `coParentId`),
+`collapsed`, `side`, `layoutMode` auto | manual, `position`, branch `layout`, `style`, `branchColor`, icon, `notes`, `link`; in family trees `person`, `relation`, `coParentId`, `marriage`),
 `connections` (`MindMapConnection`), `boundaries`, `viewport`, theme and layout. Also `MindMapFolder`, `MindMapRevision`,
 `MindMapTheme`, `NodeStyle`. The central topic is the root; floating topics are extra top-level topics.
 
 **Family trees** (`layout: 'family'`, rules in `model/family.ts`): a spouse is a topic attached to its partner with
 `relation: 'spouse'`; children always hang from the partner and name their other parent with `coParentId`. The parents of
-someone who married in are attached above them with `relation: 'parent'`, and so on up. These fields are
+someone who married in are attached above them with `relation: 'parent'`, and so on up. A marriage is stored on the spouse (`marriage: { date?, place? }`; absent = not married). These fields are
 optional, so older files are unchanged and the schema version stays 2.
 
 **Versioned and extensible**: `parseMap` migrates any older record step by step (`migrations` table) and repairs structural

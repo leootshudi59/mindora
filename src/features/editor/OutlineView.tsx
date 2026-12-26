@@ -22,7 +22,7 @@ function Row({ id, depth, color }: { id: string; depth: number; color: string })
   if (!node) return null
   const spouse = isSpouse(node)
   const isRoot = depth === 0 && !spouse
-  const facts = [sexSymbol(node.person), ...personLines(node.person)].filter(Boolean).join(' · ')
+  const facts = [node.person?.isMe && 'me', sexSymbol(node.person), ...personLines(node.person, node.marriage)].filter(Boolean).join(' · ')
   const focusSibling = (dir: 1 | -1) => {
     const inputs = Array.from(document.querySelectorAll<HTMLInputElement>('[data-outline-id]'))
     inputs[inputs.indexOf(ref.current!) + dir]?.focus()
@@ -41,8 +41,8 @@ function Row({ id, depth, color }: { id: string; depth: number; color: string })
         {hasKids ? <ChevronRight size={16} className={cn('transition-transform duration-[120ms]', !node.collapsed && 'rotate-90')} /> : <span className="size-1.5 rounded-full" style={{ background: color }} />}
       </button>
       {spouse ? (
-        <span className="shrink-0 text-sm leading-none text-ink-3" title="Spouse">
-          ⚭
+        <span className="shrink-0 text-sm leading-none text-ink-3" title={node.marriage ? 'Married' : 'Couple'}>
+          {node.marriage ? '⚭' : '&'}
         </span>
       ) : node.relation === 'parent' ? (
         <span className="shrink-0 text-sm leading-none text-ink-3" title="Parent">

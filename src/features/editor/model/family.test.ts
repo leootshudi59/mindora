@@ -206,7 +206,7 @@ describe('family trees as data', () => {
   it('are written with their details in text formats', () => {
     const m = family()
     m.nodes = ops.setPerson(m.nodes, 'Marie', { maidenName: 'Martin', birthYear: 1923, birthPlace: 'Lyon' })
-    expect(toMarkdown(m)).toContain('- ⚭ Marie (née Martin · ° 1923, Lyon)')
+    expect(toMarkdown(m)).toContain('- & Marie (née Martin · ° 1923, Lyon)')
   })
   it('are repaired when the file is inconsistent', () => {
     const r = parseMap({

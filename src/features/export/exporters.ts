@@ -117,6 +117,7 @@ export async function toSvg(map: MindMap, opts: RenderOptions = {}): Promise<{ s
         : `<path d="${e.d}" fill="none" stroke="${e.color}" stroke-width="${e.strokeWidth}" stroke-linecap="round"${e.dasharray ? ` stroke-dasharray="${e.dasharray}"` : ''}/>`,
     )
   }
+  for (const { rings } of edges) if (rings) parts.push(`<path d="${rings.d}" fill="${rings.fill}" stroke="${rings.color}" stroke-width="2"/>`)
   for (const c of connections) {
     parts.push(`<path d="${c.d}" fill="none" stroke="${c.color}" stroke-width="${c.width}" stroke-linecap="round"${c.dasharray ? ` stroke-dasharray="${c.dasharray}"` : ''}/>`)
     for (const a of c.arrows) parts.push(`<path d="${a}" fill="${c.color}"/>`)
@@ -191,6 +192,9 @@ function renderNode(it: LayoutItem, n: MindMapNode, icons: Record<string, string
   return out.join('')
 }
 
+/** The brand colour (`--mm-brand`), for the "Me" tag. */
+const ME_COLOR = '#1a40ff'
+
 /** A person of a family tree: the name, then the facts in smaller type, centred like in the editor. */
 function renderPerson(it: LayoutItem, left: number, n: MindMapNode): string {
   const s = it.style
@@ -203,6 +207,9 @@ function renderPerson(it: LayoutItem, left: number, n: MindMapNode): string {
   return [
     ...it.lines.map((l, i) => line(l, top + (i + 0.5) * lh, `font-size="${s.fontSize}" font-weight="${s.fontWeight}"${s.italic ? ' font-style="italic"' : ''}${n.text.trim() ? '' : ' opacity="0.5"'}`)),
     ...it.details!.map((l, i) => line(l, top + it.lines.length * lh + (i + 0.5) * detailLine, `font-size="${detailFont}" font-weight="${detailWeight}" opacity="0.72"`)),
+    ...(n.person?.isMe
+      ? [`<rect x="${n2(it.x + 12)}" y="${n2(it.y - 9)}" width="30" height="18" rx="9" fill="${ME_COLOR}"/><text x="${n2(it.x + 27)}" y="${n2(it.y)}" fill="#ffffff" text-anchor="middle" dominant-baseline="central" font-size="11" font-weight="700">Me</text>`]
+      : []),
   ].join('')
 }
 

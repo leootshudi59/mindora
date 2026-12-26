@@ -1,6 +1,7 @@
 import type {
   BranchLayout,
   ConnectionStyle,
+  Marriage,
   MindMapBoundary,
   MindMapConnection,
   MindMapLayout,
@@ -23,7 +24,7 @@ import {
   type Doc,
   type NodeMap,
 } from '@/utils/tree'
-import { attachedParentOf, bloodParentOf, childrenOf, hasOffspring, isSpouse, offspringOf, onlySpouse, otherParentOf, partnerOf, spousesOf } from './family'
+import { attachedParentOf, bloodParentOf, childrenOf, hasOffspring, isSpouse, offspringOf, onlySpouse, otherParentOf, partnerOf, spousesOf, withoutMe } from './family'
 import { sanitizeUrl } from './normalize'
 
 /**
@@ -164,6 +165,30 @@ export function setPerson(nodes: NodeMap, id: string, patch: Partial<PersonDetai
   return { ...nodes, [id]: next }
 }
 
+/** Marks a person as the user, or no one: there is only one "me" in a tree. */
+export function setMe(nodes: NodeMap, id: string | null): NodeMap {
+  const out = { ...nodes }
+  for (const n of Object.values(nodes)) {
+    if (n.id === id) out[n.id] = { ...n, person: { ...n.person, isMe: true } }
+    else if (n.person?.isMe) {
+      const next = { ...n, person: withoutMe(n.person) }
+      if (!next.person) delete next.person
+      out[n.id] = next
+    }
+  }
+  return out
+}
+
+/** Marries a couple or edits the marriage (`null` = not married). `spouseId` is the attached spouse. */
+export function setMarriage(nodes: NodeMap, spouseId: string, patch: Marriage | null): NodeMap {
+  const n = nodes[spouseId]
+  if (!n || !isSpouse(n)) return nodes
+  const next = { ...n }
+  if (patch) next.marriage = prune({ ...n.marriage, ...patch }) ?? {}
+  else delete next.marriage
+  return { ...nodes, [spouseId]: next }
+}
+
 /** Says who the other parent of a child is (`null` = unknown). */
 export function setOtherParent(nodes: NodeMap, childId: string, co: string | null): NodeMap {
   const n = nodes[childId]
@@ -247,6 +272,7 @@ export function duplicateNodes(doc: Doc, ids: readonly string[]): { doc: Doc; id
   for (const id of roots) {
     const n = nodes[id]!
     const copy = cloneSubtree(nodes, id, n.parentId)
+    copy.nodes = setMe(copy.nodes, null) // the copy of me is someone else
     idMaps.push(copy.idMap)
     nodes = { ...nodes, ...copy.nodes }
     if (n.parentId) {
@@ -354,6 +380,7 @@ export function detachToFloating(doc: Doc, id: string, position: Point): Doc | n
   const f: MindMapNode = { ...nodes[id]!, parentId: null, order: floatingIds(nodes, doc.rootId).length + 1, layoutMode: 'manual', position: { ...position } }
   delete f.side
   delete f.relation
+  delete f.marriage
   if (!attachedParentOf(nodes, id)) delete f.coParentId
   nodes = forgetSpouses({ ...nodes, [id]: f }, n.parentId, new Set([id, ...descendantsOf(doc.nodes, id)]))
   nodes = raiseAttachedParents(nodes, id)

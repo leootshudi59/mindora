@@ -1,5 +1,6 @@
 import type { ConnectionArrow, DashStyle, MindMapBoundary, MindMapConnection, Point } from '@/types'
 import { nodeMetrics } from '@/styles/tokens'
+import { COUPLE_GAP } from './familyArrange'
 import type { LayoutItem, LayoutResult } from './layout'
 
 export interface EdgeGeom {
@@ -11,6 +12,8 @@ export interface EdgeGeom {
   strokeWidth: number
   color: string
   dasharray?: string
+  /** wedding rings on the line of a married couple; drawn above every line */
+  rings?: { d: string; color: string; fill: string }
 }
 
 type Pt = [number, number]
@@ -108,7 +111,14 @@ function anchorIn(child: LayoutItem): Pt {
   return child.side === 'right' ? [child.x + inset, y] : [child.x + child.w - inset, y]
 }
 
-/** Family tree: the marriage line between a couple, or the branch from a couple down to a child. */
+/** Two linked rings centred on a point. */
+function ringsPath(x: number, y: number): string {
+  const r = 6
+  const ring = (cx: number) => `M${f(cx - r)},${f(y)}a${r},${r} 0 1,0 ${2 * r},0a${r},${r} 0 1,0 ${-2 * r},0Z`
+  return ring(x - 4) + ring(x + 4)
+}
+
+/** Family tree: the line between a couple, or the branch from a couple down to a child. */
 function computeFamilyEdge(child: LayoutItem, parent: LayoutItem): EdgeGeom {
   const { line } = child.style
   const strokeWidth = f(nodeMetrics.branch.sub * line.scale)
@@ -117,7 +127,9 @@ function computeFamilyEdge(child: LayoutItem, parent: LayoutItem): EdgeGeom {
     const right = child.x > parent.x
     const p0: Pt = [right ? parent.x + parent.w : parent.x, parent.y + parent.h / 2]
     const p1: Pt = [right ? child.x : child.x + child.w, child.y + child.h / 2]
-    return stroked(roundedPolyline([p0, p1], 0))
+    const geom = stroked(roundedPolyline([p0, p1], 0))
+    if (child.rings) geom.rings = { ...child.rings, d: ringsPath(p1[0] + (right ? -COUPLE_GAP : COUPLE_GAP) / 2, p1[1]) }
+    return geom
   }
   // an attached parent is stored under its child, but the branch still runs from the parent down
   const [from, to] = child.side === 'up' ? [child, parent] : [parent, child]

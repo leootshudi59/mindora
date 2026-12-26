@@ -39,6 +39,7 @@ export const MapPreview = memo(function MapPreview({ map, className }: Props) {
       {edges.map((e) =>
         e.filled ? <path key={e.id} d={e.d} fill={e.color} /> : <path key={e.id} d={e.d} fill="none" stroke={e.color} strokeWidth={e.strokeWidth} strokeLinecap="round" />,
       )}
+      {edges.map((e) => e.rings && <path key={e.id} d={e.rings.d} fill={e.rings.fill} stroke={e.rings.color} strokeWidth={2} />)}
       {layout.order.map((id) => {
         const it = layout.items[id]!
         const s = it.style

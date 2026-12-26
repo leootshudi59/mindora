@@ -1,5 +1,5 @@
 import type { MindMapNode, NodeShape } from '@/types'
-import { nodeMetrics } from '@/styles/tokens'
+import { marriageColor, nodeMetrics } from '@/styles/tokens'
 import { readableOn } from '@/utils/color'
 import { floatingIds } from '@/utils/tree'
 import { attachedParentOf, offspringOf, otherParentOf, personLines, sexSymbol, spousesOf, UNNAMED } from '../model/family'
@@ -99,7 +99,7 @@ function resolvePerson(node: MindMapNode, branchColor: string, lineColor: string
   const symbolW = symbol ? style.fontSize * 1.25 : 0
   const name = wrapText(text.trim() ? text : UNNAMED, room - symbolW, style.fontSize, style.fontWeight, style.italic)
   const lines = symbol ? name.lines.map((l, i) => (i === name.lines.length - 1 ? `${l}\u00A0${symbol}` : l)) : name.lines
-  const facts = personLines(node.person).map((l) => wrapText(l, room, P.detailFont, P.detailWeight, false))
+  const facts = personLines(node.person, node.marriage).map((l) => wrapText(l, room, P.detailFont, P.detailWeight, false))
   const details = facts.flatMap((x) => x.lines)
   const textW = Math.ceil(Math.max(name.width + symbolW, ...facts.map((x) => x.width))) + 2
   const r: Resolved = {
@@ -165,6 +165,7 @@ export function computeFamilyLayout({ nodes, rootId, layout, themeId, override }
         lines: r.lines,
         details: r.details,
         style: r.style,
+        ...(spouse && node.marriage ? { rings: { color: r.style.line.color, fill: theme.canvas } } : {}),
         hasChildren: kids,
         collapsed: kids && !!node.collapsed,
         descendants: kids ? peopleBelow(id) : 0,
@@ -180,7 +181,7 @@ export function computeFamilyLayout({ nodes, rootId, layout, themeId, override }
         add(up, id, depth - 1, c, c, 0, 'up')
       }
       if (spouse) return
-      spousesOf(nodes, id).forEach((s, i) => add(s, id, depth, color, line, i, 'spouse'))
+      spousesOf(nodes, id).forEach((s, i) => add(s, id, depth, color, nodes[s]!.marriage ? marriageColor[theme.dark ? 'dark' : 'light'] : line, i, 'spouse'))
       visibleKids(id).forEach((c, i) => {
         // each child of the oldest couple starts a branch with its own colour; the lines they share stay neutral
         const own = id === treeRoot ? theme.palette[i % theme.palette.length]! : color

@@ -141,6 +141,7 @@ export function cloneSubtree(nodes: NodeMap, id: string, newParentId: string | n
     if (src.style) node.style = { ...src.style, ...(src.style.line ? { line: { ...src.style.line } } : {}) }
     if (src.icon) node.icon = { ...src.icon }
     if (src.person) node.person = { ...src.person }
+    if (src.marriage) node.marriage = { ...src.marriage }
     out[newId] = node
     node.children = src.children.filter((c) => nodes[c]).map((c, i) => copy(c, newId, i))
     return newId

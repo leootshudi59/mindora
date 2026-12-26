@@ -1,4 +1,4 @@
-import type { MindMap, MindMapNode, PersonDetails } from '@/types'
+import type { Marriage, MindMap, MindMapNode, PersonDetails } from '@/types'
 import type { NodeMap } from '@/utils/tree'
 
 /**
@@ -58,26 +58,36 @@ export function otherParentOf(nodes: NodeMap, childId: string): string | null {
 /* Description of a person                                             */
 /* ------------------------------------------------------------------ */
 
-const event = (symbol: string, year: number | undefined, place: string | undefined): string | null => {
-  const what = [year === undefined ? '' : String(year), place?.trim() ?? ''].filter(Boolean).join(', ')
+const event = (symbol: string, year: number | string | undefined, place: string | undefined): string | null => {
+  const what = [year === undefined ? '' : String(year).trim(), place?.trim() ?? ''].filter(Boolean).join(', ')
   return what ? `${symbol} ${what}` : null
 }
 
 /** ♂ / ♀, or nothing when the sex is not specified. U+FE0E asks for the plain glyph, not the emoji. */
 export const sexSymbol = (p: PersonDetails | undefined): string => (p?.sex === 'male' ? '♂\uFE0E' : p?.sex === 'female' ? '♀\uFE0E' : '')
 
-/** The lines written under a person's name: "née Martin", "° 1923, Lyon", "† 1998, Paris". */
-export function personLines(p: PersonDetails | undefined): string[] {
-  if (!p) return []
+/** The lines written under a person's name: "née Martin", "° 1923, Lyon", "⚭ 1948, Nice", "† 1998, Paris". */
+export function personLines(p: PersonDetails = {}, marriage?: Marriage): string[] {
   const maiden = p.maidenName?.trim()
-  return [maiden ? `${p.sex === 'male' ? 'né' : 'née'} ${maiden}` : null, event('°', p.birthYear, p.birthPlace), event('†', p.deathYear, p.deathPlace)].filter((l): l is string => !!l)
+  return [
+    maiden ? `${p.sex === 'male' ? 'né' : 'née'} ${maiden}` : null,
+    event('°', p.birthYear, p.birthPlace),
+    event('⚭', marriage?.date, marriage?.place),
+    event('†', p.deathYear, p.deathPlace),
+  ].filter((l): l is string => !!l)
+}
+
+export function withoutMe(p: PersonDetails): PersonDetails | undefined {
+  const next = { ...p }
+  delete next.isMe
+  return Object.keys(next).length ? next : undefined
 }
 
 /** One-line label for text formats; for an ordinary topic it is just its text. */
 export function personLabel(n: MindMapNode): string {
-  const facts = personLines(n.person)
+  const facts = [...(n.person?.isMe ? ['me'] : []), ...personLines(n.person, n.marriage)]
   const sex = sexSymbol(n.person)
-  return `${isSpouse(n) ? '⚭ ' : n.relation === 'parent' ? '↑ ' : ''}${n.text}${sex ? ` ${sex}` : ''}${facts.length ? ` (${facts.join(' · ')})` : ''}`
+  return `${isSpouse(n) ? (n.marriage ? '⚭ ' : '& ') : n.relation === 'parent' ? '↑ ' : ''}${n.text}${sex ? ` ${sex}` : ''}${facts.length ? ` (${facts.join(' · ')})` : ''}`
 }
 
 /** What is wrong with the years, in plain words. The data is kept: this is a hint, not a refusal. */
@@ -122,6 +132,14 @@ export function repairFamily(nodes: NodeMap): void {
       if (n.parentId && nodes[n.parentId]?.relation && attachedParentOf(nodes, n.parentId) === n.id) continue
       delete n.relation
       changed = true
+    }
+  }
+  let me = false
+  for (const n of Object.values(nodes)) {
+    if (!isSpouse(n)) delete n.marriage
+    if (n.person?.isMe) {
+      if (me) n.person = withoutMe(n.person)
+      me = true
     }
   }
   for (const n of Object.values(nodes)) {

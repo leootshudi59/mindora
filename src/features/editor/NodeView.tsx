@@ -197,6 +197,7 @@ export const NodeView = memo(function NodeView({ item, node, selected, primary, 
         )}
       </div>
 
+      {person && node.person?.isMe && <span className="mm-node__me">Me</span>}
       {item.hasChildren && !readOnly && (
         <button
           type="button"

@@ -66,6 +66,8 @@ export interface LayoutItem {
   treeRoot: string
   /** Family tree only: the facts written under the name (possibly none). Its presence marks a person. */
   details?: string[]
+  /** Family tree only, on a married spouse: the wedding rings drawn on the line of the couple. */
+  rings?: { color: string; fill: string }
   /**
    * Family tree only: where the branch to a child leaves its parents, relative to the parent's top-left corner.
    * On a parent attached above its child (`side: 'up'`), it is relative to that parent itself.
