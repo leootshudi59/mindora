@@ -129,7 +129,9 @@ export interface MindMapAsset {
 
 /** Facts about a person of a family tree (the name is the text of the topic). Everything is optional. */
 export interface PersonDetails {
-  /** Birth name of a married woman — shown as "née …". */
+  /** Absent = not specified. */
+  sex?: 'male' | 'female'
+  /** Birth name of a married person — shown as "née …" ("né …" for a man). */
   maidenName?: string
   birthYear?: number
   birthPlace?: string

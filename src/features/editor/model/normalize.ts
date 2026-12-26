@@ -110,6 +110,7 @@ function sanitizeStyle(v: unknown): NodeStyle | undefined {
 function sanitizePerson(v: unknown): PersonDetails | undefined {
   if (!isObj(v)) return undefined
   const p: PersonDetails = {}
+  if (v.sex === 'male' || v.sex === 'female') p.sex = v.sex
   for (const k of ['birthYear', 'deathYear'] as const) {
     const y = v[k]
     if (isNum(y) && Number.isInteger(y) && y >= 1 && y <= 9999) p[k] = y

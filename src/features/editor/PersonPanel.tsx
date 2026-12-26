@@ -65,7 +65,14 @@ function Fields({ map, id }: { map: MindMap; id: string }) {
   return (
     <>
       <TextField ref={nameRef} label="Name" value={draft ?? node.text} placeholder={UNNAMED} autoComplete="off" spellCheck={false} onFocus={startVisit} onChange={(e) => updatePerson(id, { name: e.target.value }, `name:${visit.current}`)} />
-      <TextField label="Née (maiden name, if married)" autoComplete="off" spellCheck={false} {...text('maidenName')} />
+      <div className="mb-3">
+        <SelectField label="Sex" value={p.sex ?? ''} onChange={(e) => updatePerson(id, { sex: (e.target.value || undefined) as PersonDetails['sex'] }, `sex:${Date.now()}`)}>
+          <option value="">Not specified</option>
+          <option value="female">Female</option>
+          <option value="male">Male</option>
+        </SelectField>
+      </div>
+      <TextField label={p.sex === 'male' ? 'Né (birth name, if changed)' : 'Née (maiden name, if married)'} autoComplete="off" spellCheck={false} {...text('maidenName')} />
       <div className="grid grid-cols-[76px_minmax(0,1fr)] gap-x-2">
         <TextField label="Birth" aria-label="Year of birth" autoComplete="off" {...year('birthYear')} />
         <TextField label="Place" aria-label="Place of birth" autoComplete="off" {...text('birthPlace')} />

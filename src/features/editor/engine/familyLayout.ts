@@ -2,7 +2,7 @@ import type { MindMapNode, NodeShape } from '@/types'
 import { nodeMetrics } from '@/styles/tokens'
 import { readableOn } from '@/utils/color'
 import { floatingIds } from '@/utils/tree'
-import { offspringOf, otherParentOf, personLines, spousesOf, UNNAMED } from '../model/family'
+import { offspringOf, otherParentOf, personLines, sexSymbol, spousesOf, UNNAMED } from '../model/family'
 import { INDICATOR_W, type Bounds, type LayoutInput, type LayoutItem, type LayoutResult, type ResolvedStyle } from './layout'
 import { measureEpoch, wrapText } from './measure'
 import { getTheme, type Theme } from './themes'
@@ -77,16 +77,20 @@ function resolvePerson(node: MindMapNode, branchColor: string, lineColor: string
   const style = personStyle(node, branchColor, lineColor, theme)
   const side = (node.icon ? nodeMetrics.iconSize + 8 : 0) + (node.link ? INDICATOR_W : 0) + (node.notes ? INDICATOR_W : 0)
   const room = P.maxWidth - style.padX * 2 - side
-  const name = wrapText(text.trim() ? text : UNNAMED, room, style.fontSize, style.fontWeight, style.italic)
+  // the ♂ / ♀ symbol closes the last line of the name, without ever wrapping alone
+  const symbol = sexSymbol(node.person)
+  const symbolW = symbol ? style.fontSize * 1.25 : 0
+  const name = wrapText(text.trim() ? text : UNNAMED, room - symbolW, style.fontSize, style.fontWeight, style.italic)
+  const lines = symbol ? name.lines.map((l, i) => (i === name.lines.length - 1 ? `${l}\u00A0${symbol}` : l)) : name.lines
   const facts = personLines(node.person).map((l) => wrapText(l, room, P.detailFont, P.detailWeight, false))
   const details = facts.flatMap((x) => x.lines)
-  const textW = Math.ceil(Math.max(name.width, ...facts.map((x) => x.width))) + 2
+  const textW = Math.ceil(Math.max(name.width + symbolW, ...facts.map((x) => x.width))) + 2
   const r: Resolved = {
     key,
     style,
     w: Math.max(P.minWidth, textW + style.padX * 2 + side),
     h: Math.max(P.minHeight, Math.ceil(name.lines.length * style.fontSize * nodeMetrics.lineHeight + details.length * P.detailLine + style.padY * 2)),
-    lines: name.lines,
+    lines,
     details,
   }
   if (!live) cache.set(node, r)

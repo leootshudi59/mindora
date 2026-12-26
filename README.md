@@ -58,7 +58,7 @@ the *New mind map* dialog. **Saved on this device** (bottom of the sidebar) open
 - **Style** (floating toolbar): shape, fill, text colour, border colour and width, branch colour, connection colour /
   thickness / shape / dashes, font size, bold, italic, reset. Seven themes in the top-left *Themes* button.
 - **Family trees** (*New → Family tree*): one row per generation, couples side by side, children hanging from the marriage line
-  of their two parents. **Click a person** to open their details: name, maiden name (*née …*), year and place of birth, year and
+  of their two parents. **Click a person** to open their details: name, sex (♂ / ♀ after the name), maiden name (*née …*), year and place of birth, year and
   place of death — all optional, shown in the box as you type. The same panel adds a spouse, a child or a parent and says who
   the *other parent* is after a remarriage. Deleting a spouse never deletes the children. The kind of project is chosen at
   creation: a family tree has a single layout and can't be turned into another kind of map (or the reverse).

@@ -3,7 +3,7 @@ import { ChevronRight } from 'lucide-react'
 import { useEditorStore } from '@/store/editorStore'
 import { cn } from '@/utils/cn'
 import { layoutFor } from './engine/layoutCache'
-import { hasOffspring, isSpouse, personLines } from './model/family'
+import { hasOffspring, isSpouse, personLines, sexSymbol } from './model/family'
 import { useFontsEpoch } from '@/hooks/useFontsEpoch'
 
 function Row({ id, depth, color }: { id: string; depth: number; color: string }) {
@@ -22,7 +22,7 @@ function Row({ id, depth, color }: { id: string; depth: number; color: string })
   if (!node) return null
   const spouse = isSpouse(node)
   const isRoot = depth === 0 && !spouse
-  const facts = personLines(node.person).join(' · ')
+  const facts = [sexSymbol(node.person), ...personLines(node.person)].filter(Boolean).join(' · ')
   const focusSibling = (dir: 1 | -1) => {
     const inputs = Array.from(document.querySelectorAll<HTMLInputElement>('[data-outline-id]'))
     inputs[inputs.indexOf(ref.current!) + dir]?.focus()

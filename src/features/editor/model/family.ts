@@ -45,17 +45,21 @@ const event = (symbol: string, year: number | undefined, place: string | undefin
   return what ? `${symbol} ${what}` : null
 }
 
+/** ♂ / ♀, or nothing when the sex is not specified. U+FE0E asks for the plain glyph, not the emoji. */
+export const sexSymbol = (p: PersonDetails | undefined): string => (p?.sex === 'male' ? '♂\uFE0E' : p?.sex === 'female' ? '♀\uFE0E' : '')
+
 /** The lines written under a person's name: "née Martin", "° 1923, Lyon", "† 1998, Paris". */
 export function personLines(p: PersonDetails | undefined): string[] {
   if (!p) return []
   const maiden = p.maidenName?.trim()
-  return [maiden ? `née ${maiden}` : null, event('°', p.birthYear, p.birthPlace), event('†', p.deathYear, p.deathPlace)].filter((l): l is string => !!l)
+  return [maiden ? `${p.sex === 'male' ? 'né' : 'née'} ${maiden}` : null, event('°', p.birthYear, p.birthPlace), event('†', p.deathYear, p.deathPlace)].filter((l): l is string => !!l)
 }
 
 /** One-line label for text formats; for an ordinary topic it is just its text. */
 export function personLabel(n: MindMapNode): string {
   const facts = personLines(n.person)
-  return `${isSpouse(n) ? '⚭ ' : ''}${n.text}${facts.length ? ` (${facts.join(' · ')})` : ''}`
+  const sex = sexSymbol(n.person)
+  return `${isSpouse(n) ? '⚭ ' : ''}${n.text}${sex ? ` ${sex}` : ''}${facts.length ? ` (${facts.join(' · ')})` : ''}`
 }
 
 /** What is wrong with the years, in plain words. The data is kept: this is a hint, not a refusal. */
