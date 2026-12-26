@@ -17,7 +17,7 @@ import type {
 } from '@/types'
 import { SCHEMA_VERSION } from '@/types'
 import { uid } from '@/utils/id'
-import { attachedParentOf, bloodParentOf, repairFamily } from './family'
+import { attachedParentOf, bloodParentOf, otherParentOf, repairFamily } from './family'
 
 /**
  * Validation, repair and migration of persisted / imported data.
@@ -460,7 +460,8 @@ export function checkInvariants(map: Pick<MindMap, 'rootId' | 'nodes' | 'connect
       return
     }
     if (n.parentId !== parent) problems.push(`parent mismatch at ${id}`)
-    if (n.relation === 'spouse' && (parent === null || nodes[parent]?.relation === 'spouse' || n.children.some((c) => c !== attachedParentOf(nodes, id)))) problems.push(`misplaced spouse ${id}`)
+    if (n.relation === 'spouse' && parent === null) problems.push(`misplaced spouse ${id}`)
+    if (!n.relation && parent !== null && nodes[parent]?.relation === 'spouse' && n.coParentId !== null && !otherParentOf(nodes, id)) problems.push(`${id} hangs from a spouse without saying from which union`)
     if (n.marriage && n.relation !== 'spouse') problems.push(`marriage without a spouse at ${id}`)
     if (n.relation === 'parent' && (parent === null || !nodes[parent]?.relation || attachedParentOf(nodes, parent) !== id)) problems.push(`misplaced parent ${id}`)
     if (n.coParentId && (nodes[n.coParentId]?.relation !== 'spouse' || nodes[n.coParentId]?.parentId !== bloodParentOf(nodes, id))) problems.push(`other parent of ${id} is not a spouse of its parent`)

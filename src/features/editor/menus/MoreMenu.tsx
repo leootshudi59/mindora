@@ -2,7 +2,7 @@ import { ChevronsDownUp, ChevronsUpDown, Clipboard, Crosshair, Focus, Layers, Li
 import { MenuItem, MenuLabel, MenuList, MenuSeparator } from '@/components/Menu'
 import { useEditorStore } from '@/store/editorStore'
 import { useUiStore } from '@/store/uiStore'
-import { hasOffspring, offspringOf, personLabel } from '../model/family'
+import { generationStep, hasOffspring, personLabel } from '../model/family'
 
 /** Row of "show N levels" buttons — also used by the map menu. */
 export function LevelsRow({ onDone }: { onDone?: () => void }) {
@@ -13,7 +13,7 @@ export function LevelsRow({ onDone }: { onDone?: () => void }) {
     let d = 0
     const walk = (id: string, depth: number) => {
       d = Math.max(d, depth)
-      for (const c of offspringOf(m.nodes, id)) walk(c, depth + 1)
+      for (const c of m.nodes[id]?.children ?? []) if (m.nodes[c]) walk(c, depth + generationStep(m.nodes[c]!))
     }
     walk(m.rootId, 0)
     return d
@@ -69,7 +69,7 @@ export function MoreMenu({ onDone }: { onDone: () => void }) {
     const lines: string[] = []
     const walk = (nid: string, d: number) => {
       const n = nodes[nid]!
-      lines.push(`${'  '.repeat(d)}- ${personLabel(n)}`)
+      lines.push(`${'  '.repeat(d)}- ${personLabel(n, nodes)}`)
       n.children.forEach((c) => walk(c, d + 1))
     }
     walk(id, 0)

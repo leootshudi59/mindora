@@ -98,7 +98,7 @@ export function computeDrop(q: DropQuery): DropTarget | null {
   // on the left of the central topic the visual order is the reverse of the logical one
   const mirrored = target.parentId === rootId && target.side === 'left' && (mapLayout === 'map' || mapLayout === 'manual')
   // a family tree may draw brothers and sisters in another order: look at the neighbour on screen
-  const xOf = (i: number) => layout.items[remaining[i] ?? '']?.x
+  const xOf = (i: number) => (nodes[remaining[i] ?? '']?.relation ? undefined : layout.items[remaining[i] ?? '']?.x)
   const [prev, next] = [xOf(at - 1), xOf(at + 1)]
   const reversed = target.details ? (next !== undefined ? next < target.x : prev !== undefined && prev > target.x) : mirrored
   const sideForSibling: NodeSide | undefined = target.parentId === rootId && (mapLayout === 'map' || mapLayout === 'manual') ? (target.side === 'left' ? 'left' : 'right') : undefined

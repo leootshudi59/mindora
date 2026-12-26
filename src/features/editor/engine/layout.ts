@@ -66,6 +66,8 @@ export interface LayoutItem {
   treeRoot: string
   /** Family tree only: the facts written under the name (possibly none). Its presence marks a person. */
   details?: string[]
+  /** Family tree only, on a spouse who is not next to its partner: the line goes over whoever is in between. */
+  over?: boolean
   /** Family tree only, on a married spouse: the wedding rings drawn on the line of the couple. */
   rings?: { color: string; fill: string }
   /**

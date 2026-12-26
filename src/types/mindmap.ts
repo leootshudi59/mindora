@@ -183,7 +183,8 @@ export interface MindMapNode {
   person?: PersonDetails
   /**
    * Family tree: how this person relates to its parent topic, when it is not its child.
-   * - `spouse`: drawn beside it. Never has children of its own: they hang from the partner.
+   * - `spouse`: drawn beside it. The children of the couple hang from the partner; a spouse only has the spouses
+   *   and the children of its *other* unions (their `coParentId` is then a spouse of the spouse, or `null`).
    * - `parent`: drawn above it. Only on a spouse or on another `parent`, whose family comes from outside the main line.
    */
   relation?: 'spouse' | 'parent'

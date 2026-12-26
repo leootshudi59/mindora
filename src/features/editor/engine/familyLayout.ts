@@ -3,7 +3,7 @@ import { marriageColor, nodeMetrics } from '@/styles/tokens'
 import { readableOn } from '@/utils/color'
 import { floatingIds } from '@/utils/tree'
 import { attachedParentOf, offspringOf, otherParentOf, personLines, sexSymbol, spousesOf, UNNAMED } from '../model/family'
-import { arrangeFamily, assignLanes, placeFamily, type Arrangement, type Shape } from './familyArrange'
+import { arrangeFamily, assignLanes, COUPLE_GAP, placeFamily, type Arrangement, type Shape } from './familyArrange'
 import { INDICATOR_W, type Bounds, type LayoutInput, type LayoutItem, type LayoutResult, type ResolvedStyle } from './layout'
 import { measureEpoch, wrapText } from './measure'
 import { getTheme, type Theme } from './themes'
@@ -150,7 +150,7 @@ export function computeFamilyLayout({ nodes, rootId, layout, themeId, override }
       const node = nodes[id]!
       const color = node.branchColor ?? branch
       const r = resolvePerson(node, color, line, theme, override?.id === id ? override.text : node.text, epoch)
-      const kids = !spouse && offspringOf(nodes, id).length > 0
+      const kids = offspringOf(nodes, id).length > 0
       items[id] = {
         id,
         parentId,
@@ -180,8 +180,17 @@ export function computeFamilyLayout({ nodes, rootId, layout, themeId, override }
         const c = theme.palette[(offspringOf(nodes, treeRoot).length + families++) % theme.palette.length]!
         add(up, id, depth - 1, c, c, 0, 'up')
       }
-      if (spouse) return
-      spousesOf(nodes, id).forEach((s, i) => add(s, id, depth, color, nodes[s]!.marriage ? marriageColor[theme.dark ? 'dark' : 'light'] : line, i, 'spouse'))
+      const spouses = spousesOf(nodes, id)
+      const married = (s: string, otherwise: string) => (nodes[s]!.marriage ? marriageColor[theme.dark ? 'dark' : 'light'] : otherwise)
+      if (spouse) {
+        // the other unions of someone who married in, and their children, are a family of their own colour
+        if (!spouses.length && !kids) return
+        const c = theme.palette[(offspringOf(nodes, treeRoot).length + families++) % theme.palette.length]!
+        spouses.forEach((s, i) => add(s, id, depth, c, married(s, c), i, 'spouse'))
+        visibleKids(id).forEach((k, i) => add(k, id, depth + 1, c, c, i, 'down'))
+        return
+      }
+      spouses.forEach((s, i) => add(s, id, depth, color, married(s, line), i, 'spouse'))
       visibleKids(id).forEach((c, i) => {
         // each child of the oldest couple starts a branch with its own colour; the lines they share stay neutral
         const own = id === treeRoot ? theme.palette[i % theme.palette.length]! : color
@@ -197,7 +206,7 @@ export function computeFamilyLayout({ nodes, rootId, layout, themeId, override }
     const shape: Shape = {
       depth: people.map((id) => items[id]!.depth),
       spouses: people.map((id) => indices(spousesOf(nodes, id))),
-      kids: people.map((id) => (items[id]!.side === 'spouse' ? [] : indices(visibleKids(id)))),
+      kids: people.map((id) => (indices(visibleKids(id)))),
       other: people.map((id) => at.get(otherParentOf(nodes, id) ?? '') ?? -1),
       up: people.map((id) => (items[id]!.side === 'spouse' || items[id]!.side === 'up' ? (at.get(attachedParentOf(nodes, id) ?? '') ?? -1) : -1)),
     }
@@ -216,6 +225,12 @@ export function computeFamilyLayout({ nodes, rootId, layout, themeId, override }
       it.y = rowY[it.depth]!
       it.h = rowH[it.depth]!
     })
+    for (const id of people) {
+      const it = items[id]!
+      if (it.side !== 'spouse') continue
+      const partner = items[it.parentId!]!
+      if (Math.max(it.x - partner.x - partner.w, partner.x - it.x - it.w) > COUPLE_GAP + 1) it.over = true
+    }
     for (const u of placement.unions) {
       const owner = items[people[u.owner]!]!
       const H = rowH[u.depth]!

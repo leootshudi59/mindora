@@ -24,7 +24,7 @@ import {
   type Doc,
   type NodeMap,
 } from '@/utils/tree'
-import { attachedParentOf, bloodParentOf, childrenOf, hasOffspring, isSpouse, offspringOf, onlySpouse, otherParentOf, partnerOf, spousesOf, withoutMe } from './family'
+import { attachedParentOf, bloodParentOf, childrenOf, generationStep, hasOffspring, isSpouse, lineageOf, offspringOf, onlySpouse, otherParentOf, partnerOf, spousesOf, withoutMe, type Union } from './family'
 import { sanitizeUrl } from './normalize'
 
 /**
@@ -83,11 +83,18 @@ function withOtherParent(n: MindMapNode, co: string | null | undefined): MindMap
   return next
 }
 
-/** Adds a child. On a spouse, the child is attached to the couple: it hangs from the partner and names the spouse as other parent. */
+/** The other parent of a new child of `parentId`. Under a spouse "unknown" is always explicit: without it, the child would be the couple's. */
+const unionOf = (nodes: NodeMap, parentId: string, co: string | null | undefined): string | null | undefined =>
+  co === undefined && isSpouse(nodes[parentId]) ? (onlySpouse(nodes, parentId) ?? null) : co
+
+/**
+ * Adds a child. On a spouse, the child is attached to the couple: it hangs from the partner and names the spouse as
+ * other parent — unless `coParentId` is given, which makes it a child of `onId` itself (another union of that spouse).
+ */
 export function addChild(nodes: NodeMap, onId: string, text = '', opts: { index?: number; side?: NodeSide; coParentId?: string | null } = {}): { nodes: NodeMap; id: string } {
-  const parentId = partnerOf(nodes, onId)
+  const parentId = 'coParentId' in opts ? onId : partnerOf(nodes, onId)
   const parent = nodes[parentId]!
-  const child = withOtherParent(createNode(parentId, text, 0), 'coParentId' in opts ? opts.coParentId : parentId !== onId ? onId : onlySpouse(nodes, parentId))
+  const child = withOtherParent(createNode(parentId, text, 0), 'coParentId' in opts ? unionOf(nodes, parentId, opts.coParentId) : parentId !== onId ? onId : onlySpouse(nodes, parentId))
   if (opts.side) child.side = opts.side
   const at = opts.index === undefined ? parent.children.length : Math.min(Math.max(0, opts.index), parent.children.length)
   const kids = [...parent.children.slice(0, at), child.id, ...parent.children.slice(at)]
@@ -116,9 +123,8 @@ export function addSibling(nodes: NodeMap, id: string, text = '', where: 'after'
 /* Family trees                                                        */
 /* ------------------------------------------------------------------ */
 
-/** Adds a spouse beside a person (or, on a spouse, beside its partner). */
-export function addSpouse(nodes: NodeMap, onId: string, text = ''): { nodes: NodeMap; id: string } {
-  const personId = partnerOf(nodes, onId)
+/** Adds a spouse beside a person. Someone who married in can have other unions as well: before or after this one. */
+export function addSpouse(nodes: NodeMap, personId: string, text = ''): { nodes: NodeMap; id: string } {
   const spouses = spousesOf(nodes, personId)
   const spouse: MindMapNode = { ...createNode(personId, text, 0), relation: 'spouse' }
   const next: NodeMap = { ...nodes, [spouse.id]: spouse }
@@ -197,6 +203,15 @@ export function setOtherParent(nodes: NodeMap, childId: string, co: string | nul
   return { ...nodes, [childId]: withOtherParent(n, co) }
 }
 
+/** Gives a child to another union of the same blended family. */
+export function setParents(doc: Doc, childId: string, { parent, other }: Union): NodeMap {
+  const n = doc.nodes[childId]
+  if (!n) return doc.nodes
+  if (bloodParentOf(doc.nodes, childId) === parent) return setOtherParent(doc.nodes, childId, other)
+  if (n.relation || (other !== null && !spousesOf(doc.nodes, parent).includes(other))) return doc.nodes
+  return moveNodes(doc, [childId], { parentId: parent, coParentId: other })?.nodes ?? doc.nodes
+}
+
 /**
  * When spouses leave a person, their children stay — with an unknown other parent if other spouses remain.
  * The person itself is checked too: what left may have been its own attached parents.
@@ -207,7 +222,7 @@ function forgetSpouses(nodes: NodeMap, personId: string, gone: ReadonlySet<strin
     const n = nodes[c]!
     if (!n.coParentId || !gone.has(n.coParentId)) continue
     const parent = bloodParentOf(nodes, c)
-    const co = parent && spousesOf(nodes, parent).length ? null : undefined
+    const co = parent && (isSpouse(nodes[parent]) || spousesOf(nodes, parent).length) ? null : undefined
     if (out === nodes) out = { ...nodes }
     out[c] = withOtherParent(n, co)
   }
@@ -325,8 +340,8 @@ export function canMoveUnder(nodes: NodeMap, rootId: string, ids: readonly strin
  */
 export function moveNodes(doc: Doc, ids: readonly string[], to: MoveTarget): Doc | null {
   // a couple moves as one: dragging a spouse moves its partner, dropping on a spouse targets the couple
-  const moving = topLevelIds(doc.nodes, ids.map((id) => partnerOf(doc.nodes, id)))
-  const parentId = partnerOf(doc.nodes, to.parentId)
+  const moving = topLevelIds(doc.nodes, ids.map((id) => lineageOf(doc.nodes, id)))
+  const parentId = 'coParentId' in to ? to.parentId : partnerOf(doc.nodes, to.parentId)
   const target: MoveTarget = parentId === to.parentId ? to : { ...to, parentId, coParentId: to.parentId }
   // attached parents stay above their child: moving them elsewhere would make no sense
   if (moving.some((id) => doc.nodes[id]?.relation === 'parent')) return null
@@ -350,7 +365,7 @@ export function moveNodes(doc: Doc, ids: readonly string[], to: MoveTarget): Doc
     if (target.side && target.parentId === doc.rootId) n.side = target.side
     else delete n.side
     const co = 'coParentId' in target ? target.coParentId : doc.nodes[id]!.parentId === target.parentId ? n.coParentId : onlySpouse(doc.nodes, target.parentId)
-    nodes[id] = withOtherParent(n, co)
+    nodes[id] = withOtherParent(n, unionOf(doc.nodes, target.parentId, co))
   }
   nodes = setChildren(nodes, target.parentId, kids)
   nodes = renumberFloatingTopics(nodes, doc.rootId)
@@ -557,7 +572,7 @@ export function setCollapsedDeep(nodes: NodeMap, id: string, collapsed: boolean,
 export function revealNode(nodes: NodeMap, id: string): NodeMap {
   let out = nodes
   // a spouse is visible as soon as its partner is
-  for (const a of ancestorsOf(nodes, partnerOf(nodes, id))) {
+  for (const a of ancestorsOf(nodes, lineageOf(nodes, id))) {
     const p = out[a]!
     if (p.collapsed) out = { ...out, [a]: { ...p, collapsed: false } }
   }
@@ -572,11 +587,9 @@ export function showLevels(doc: Doc, level: number): NodeMap {
   const out = { ...doc.nodes }
   const walk = (id: string, depth: number) => {
     const n = out[id]!
-    if (hasOffspring(out, id)) {
-      const collapsed = depth >= level
-      if (!!n.collapsed !== collapsed) out[id] = { ...n, collapsed }
-      for (const c of n.children) walk(c, depth + 1)
-    }
+    const collapsed = depth >= level
+    if (hasOffspring(out, id) && !!n.collapsed !== collapsed) out[id] = { ...n, collapsed }
+    for (const c of n.children) walk(c, depth + generationStep(out[c]!))
   }
   walk(doc.rootId, 0)
   for (const f of floatingIds(doc.nodes, doc.rootId)) walk(f, 1)

@@ -19,7 +19,7 @@ import { ensureSeeded, mapRepository, revisionRepository } from '@/services/mapR
 import { layoutFor } from '@/features/editor/engine/layoutCache'
 import type { DropTarget } from '@/features/editor/engine/dnd'
 import type { LayoutResult } from '@/features/editor/engine/layout'
-import { bloodParentOf, childrenOf, hasOffspring, isFamily, otherParentOf, partnerOf, personLines } from '@/features/editor/model/family'
+import { bloodParentOf, childrenOf, hasOffspring, isFamily, otherParentOf, partnerOf, personLines, type Union } from '@/features/editor/model/family'
 import * as ops from '@/features/editor/model/operations'
 import { extractClip, pasteClip, rememberClip, resolvePaste, type ClipPayload } from '@/features/editor/model/clipboard'
 import {
@@ -172,6 +172,8 @@ interface EditorState {
   addRelative: (relation: 'spouse' | 'child' | 'parent', id?: string | null) => void
   /** Family tree: edits a person. `session` groups everything typed in one visit of a field into one undo step. */
   updatePerson: (id: string, patch: Partial<PersonDetails> & { name?: string }, session: string) => void
+  /** blended families: gives a child to another union around its parents */
+  setParents: (childId: string, union: Union) => void
   /** says which person is the user (`null` = nobody) */
   setMe: (id: string | null) => void
   /** `null` = not married; `spouseId` is the attached spouse of the couple */
@@ -868,6 +870,12 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const nodes = ops.setOtherParent(map.nodes, childId, coParentId)
       if (nodes !== map.nodes) commit('Change parents', { nodes })
     },
+    setParents: (childId, union) => {
+      const d = doc()
+      if (!d) return
+      const nodes = ops.setParents(d, childId, union)
+      if (nodes !== d.nodes) commit('Change parents', { nodes })
+    },
     setPersonOpen: (open) => set({ personOpen: open }),
     clearPersonFocus: () => set({ personFocus: null }),
     setTheme: (id) => {
@@ -934,8 +942,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
         const person = partnerOf(map.nodes, cur.id)
         if (dir === 'up' && go(bloodParentOf(map.nodes, cur.id) ?? bloodParentOf(map.nodes, person))) return
         if (dir === 'down') {
-          const kids = childrenOf(map.nodes, person).filter((c) => layout.items[c])
-          const own = cur.side === 'spouse' ? kids.filter((c) => otherParentOf(map.nodes, c) === cur.id) : kids
+          const couple = cur.side === 'spouse' ? childrenOf(map.nodes, person).filter((c) => otherParentOf(map.nodes, c) === cur.id) : []
+          const own = [...couple, ...childrenOf(map.nodes, cur.id)].filter((c) => layout.items[c])
           if (go(own[Math.floor((own.length - 1) / 2)])) return
         }
         if (dir === 'left' || dir === 'right') {

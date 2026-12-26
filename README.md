@@ -63,7 +63,8 @@ the *New mind map* dialog. **Saved on this device** (bottom of the sidebar) open
   records a marriage with its date (free text: a year or a full date) and place, shown as *⚭ 1998, Lille*; a married couple has a gold line with two rings,
   any other couple keeps the plain line. The same panel adds a spouse, a child or a parent (also
   above someone who married in, up through their own ancestors) and says who
-  the *other parent* is after a remarriage. Deleting a spouse never deletes the children. When lines would cross, people
+  the *other parent* is after a remarriage. **Blended families**: anyone can have several unions, including someone who married in —
+  *Spouse* on a person always adds a spouse to that person, *Add child with …* picks the couple, and *Parents* gives a child to another couple. Deleting a spouse never deletes the children. When lines would cross, people
   are drawn in another order (siblings, side of a spouse, side of a family) to cross as little as possible; otherwise your order is kept. The kind of project is chosen at
   creation: a family tree has a single layout and can't be turned into another kind of map (or the reverse).
 - **Views**: Map View ⇄ Outline View (an editable indented list, live-synchronised), Focus Mode, Presentation Mode, search
@@ -147,7 +148,7 @@ no gradients, no glassmorphism. Step 2 added behaviour, not a new look — see t
 
 **Family trees** (`layout: 'family'`, rules in `model/family.ts`): a spouse is a topic attached to its partner with
 `relation: 'spouse'`; children always hang from the partner and name their other parent with `coParentId`. The parents of
-someone who married in are attached above them with `relation: 'parent'`, and so on up. A marriage is stored on the spouse (`marriage: { date?, place? }`; absent = not married). These fields are
+someone who married in are attached above them with `relation: 'parent'`, and so on up. A marriage is stored on the spouse (`marriage: { date?, place? }`; absent = not married). The other unions of a spouse, and their children, hang from the spouse itself. These fields are
 optional, so older files are unchanged and the schema version stays 2.
 
 **Versioned and extensible**: `parseMap` migrates any older record step by step (`migrations` table) and repairs structural

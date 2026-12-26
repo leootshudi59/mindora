@@ -34,7 +34,7 @@ const oneLine = (s: string) => s.replace(/\s*\n+\s*/g, ' ').trim()
 
 export function toText(map: MindMap): string {
   const lines: string[] = []
-  walkAll(map, (n, d) => lines.push(`${'  '.repeat(d)}${d ? '- ' : ''}${oneLine(personLabel(n))}`))
+  walkAll(map, (n, d) => lines.push(`${'  '.repeat(d)}${d ? '- ' : ''}${oneLine(personLabel(n, map.nodes))}`))
   return lines.join('\n') + '\n'
 }
 
@@ -44,7 +44,7 @@ const mdEscape = (s: string) => s.replace(/([\\`*_[\]<>])/g, '\\$1')
 export function toMarkdown(map: MindMap): string {
   const out: string[] = []
   const label = (n: MindMapNode) => {
-    const t = mdEscape(oneLine(personLabel(n))) || '(empty)'
+    const t = mdEscape(oneLine(personLabel(n, map.nodes))) || '(empty)'
     const withIcon = n.icon?.kind === 'emoji' ? `${n.icon.value} ${t}` : t
     return n.link ? `[${withIcon}](${n.link})` : withIcon
   }
@@ -97,7 +97,7 @@ export function toMermaid(map: MindMap): string {
   lines.push(`  ${id()}(("${mermaidText(personLabel(root))}"))`)
   const walk = (nid: string, depth: number) => {
     const n = map.nodes[nid]!
-    lines.push(`${'  '.repeat(depth + 1)}${id()}["${mermaidText(personLabel(n))}"]`)
+    lines.push(`${'  '.repeat(depth + 1)}${id()}["${mermaidText(personLabel(n, map.nodes))}"]`)
     for (const c of n.children) walk(c, depth + 1)
   }
   for (const c of root.children) walk(c, 1)
@@ -146,7 +146,7 @@ export function toFreemind(map: MindMap): string {
   const node = (id: string, depth: number, side?: 'left' | 'right'): string => {
     const n = map.nodes[id]!
     const ind = '  '.repeat(depth + 1)
-    const text = (n.icon?.kind === 'emoji' ? `${n.icon.value} ` : '') + personLabel(n)
+    const text = (n.icon?.kind === 'emoji' ? `${n.icon.value} ` : '') + personLabel(n, map.nodes)
     const a: string[] = [`ID="ID_${xmlAttr(id)}"`, `TEXT="${xmlAttr(text)}"`]
     if (n.collapsed) a.push('FOLDED="true"')
     const pos = depth === 1 ? (n.side ?? side) : undefined

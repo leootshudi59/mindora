@@ -3,11 +3,12 @@ import { ChevronRight } from 'lucide-react'
 import { useEditorStore } from '@/store/editorStore'
 import { cn } from '@/utils/cn'
 import { layoutFor } from './engine/layoutCache'
-import { hasOffspring, isSpouse, personLines, sexSymbol } from './model/family'
+import { hasOffspring, isSpouse, parentsNote, personLines, sexSymbol } from './model/family'
 import { useFontsEpoch } from '@/hooks/useFontsEpoch'
 
 function Row({ id, depth, color }: { id: string; depth: number; color: string }) {
   const node = useEditorStore((s) => s.map?.nodes[id])
+  const parents = useEditorStore((s) => s.map && parentsNote(s.map.nodes, id))
   const hasKids = useEditorStore((s) => !!s.map && hasOffspring(s.map.nodes, id))
   const isEditing = useEditorStore((s) => s.editing?.id === id)
   const draft = useEditorStore((s) => (s.editing?.id === id ? s.editing.draft : ''))
@@ -22,7 +23,7 @@ function Row({ id, depth, color }: { id: string; depth: number; color: string })
   if (!node) return null
   const spouse = isSpouse(node)
   const isRoot = depth === 0 && !spouse
-  const facts = [node.person?.isMe && 'me', sexSymbol(node.person), ...personLines(node.person, node.marriage)].filter(Boolean).join(' · ')
+  const facts = [node.person?.isMe && 'me', sexSymbol(node.person), ...personLines(node.person, node.marriage), parents].filter(Boolean).join(' · ')
   const focusSibling = (dir: 1 | -1) => {
     const inputs = Array.from(document.querySelectorAll<HTMLInputElement>('[data-outline-id]'))
     inputs[inputs.indexOf(ref.current!) + dir]?.focus()
@@ -113,7 +114,9 @@ export function OutlineView() {
   const indent: Record<string, number> = {}
   for (const id of layout.order) {
     const it = layout.items[id]!
-    indent[id] = it.parentId ? indent[it.parentId]! + (it.side === 'spouse' ? 0 : 1) : it.depth
+    // the other unions of someone who married in are listed under them, one step in, and their children one more
+    const inside = it.parentId && layout.items[it.parentId]!.side === 'spouse' && it.side !== 'up' ? 1 : 0
+    indent[id] = it.parentId ? indent[it.parentId]! + (it.side === 'spouse' ? 0 : 1) + inside : it.depth
   }
   return (
     <div className="absolute inset-0 overflow-y-auto bg-surface pt-[120px] pb-[96px] sm:pt-[88px]" data-testid="outline">

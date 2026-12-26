@@ -69,6 +69,20 @@ interface Block {
   kids: Array<[person: number, x: number]>
 }
 
+/**
+ * Everyone in the row of a person, from left to right, each with the person they are attached to (or -1).
+ * A lone spouse goes to the right; from two on, the first one goes to the left. The other spouses of a
+ * spouse follow on the outside, so that everyone is next to the person they married whenever possible.
+ */
+function rowOf(s: Shape, p: number, flipped: boolean): Array<[person: number, mate: number]> {
+  const outward = (m: number, mate: number): Array<[number, number]> => [[m, mate], ...s.spouses[m]!.flatMap((t) => outward(t, m))]
+  const [first, ...rest] = s.spouses[p]!
+  const left = rest.length ? outward(first!, p).reverse() : []
+  const right = (rest.length ? rest : s.spouses[p]!).flatMap((m) => outward(m, p))
+  const row: Array<[number, number]> = [...left, [p, -1], ...right]
+  return flipped ? row.reverse() : row
+}
+
 export function placeFamily(s: Shape, a: Arrangement, w: number[]): Placement {
   const x: number[] = Array.from({ length: s.depth.length }, () => 0)
   const unions: Union[] = []
@@ -76,14 +90,13 @@ export function placeFamily(s: Shape, a: Arrangement, w: number[]): Placement {
 
   const blockOf = (p: number): Block => {
     if (blocks[p]) return blocks[p]
-    // the couple's row: a lone spouse on the right; from two on, the first one goes to the left
-    const sp = s.spouses[p]!
-    const line = sp.length > 1 ? [sp[0]!, p, ...sp.slice(1)] : [p, ...sp]
-    if (a.flip[p]) line.reverse()
+    const line = rowOf(s, p, a.flip[p]!)
+    const leftOf = new Map<number, number>()
     const row: Block['row'] = []
     let rowW = 0
     let personX = 0
-    for (const m of line) {
+    for (const [m] of line) {
+      leftOf.set(m, rowW)
       if (m === p) personX = rowW
       row.push([m, rowW])
       rowW += w[m]! + COUPLE_GAP
@@ -91,12 +104,15 @@ export function placeFamily(s: Shape, a: Arrangement, w: number[]): Placement {
     rowW -= COUPLE_GAP
 
     // unions from left to right, each with the point its children hang from
-    const kids = a.kids[p]!
     const active: Array<{ x: number; ids: number[] }> = []
-    for (const [m, mx] of row) {
-      const ids = kids.filter((c) => s.other[c] === (m === p ? -1 : m))
-      if (ids.length) active.push({ x: m === p ? personX + w[p]! / 2 : mx > personX ? mx - COUPLE_GAP / 2 : mx + w[m]! + COUPLE_GAP / 2, ids })
+    for (const [m, mate] of line) {
+      const mx = leftOf.get(m)!
+      const alone = a.kids[m]!.filter((c) => s.other[c] === -1)
+      if (alone.length) active.push({ x: mx + w[m]! / 2, ids: alone })
+      const ids = mate < 0 ? [] : a.kids[mate]!.filter((c) => s.other[c] === m)
+      if (ids.length) active.push({ x: mx > leftOf.get(mate)! ? mx - COUPLE_GAP / 2 : mx + w[m]! + COUPLE_GAP / 2, ids })
     }
+    active.sort((u, v) => u.x - v.x)
     const placed: Block['kids'] = []
     let cx = 0
     active.forEach((u, i) => {
@@ -187,7 +203,7 @@ export function placeFamily(s: Shape, a: Arrangement, w: number[]): Placement {
       // centre the couple above all its children, the one who married out included, as far as there is room
       const far = kin.map((c) => x[c]! + w[c]! / 2)
       let slide = (centre + (goLeft ? Math.min(...far) : Math.max(...far))) / 2 - hang(top, s.other[host]!)
-      const couple = [top, ...s.spouses[top]!]
+      const couple = rowOf(s, top, false).map(([m]) => m)
       const taken = extent.get(s.depth[top]!)
       if (taken) {
         slide = goLeft
@@ -348,6 +364,12 @@ export function arrangeFamily(s: Shape): Arrangement {
     if (s.up[i]! >= 0) hosts.push(i)
   }
 
+  /** the person of the lineage, from anyone in their row */
+  const head = (c: number) => {
+    let q = c
+    while (partner[q]! >= 0) q = partner[q]!
+    return q
+  }
   type Move = (a: Arrangement) => void
   const reorder = (a: Arrangement, p: number, c: number, to: number) => {
     const k = a.kids[p]!.filter((q) => q !== c)
@@ -362,13 +384,15 @@ export function arrangeFamily(s: Shape): Arrangement {
   }
   // 1. take the branch of someone who married in to one edge of its family, with that person on the outside
   for (const h of hosts) {
-    const p = partner[h]!
+    const p = partner[h]! < 0 ? -1 : head(h)
+    const row = p < 0 ? [] : rowOf(s, p, false).map(([m]) => m)
+    const at = row.indexOf(h) - (row.length - 1) / 2
     for (const side of [1, -1] as const) {
       moves.push((a) => {
         a.dir[h] = side
         if (p < 0) return
-        a.flip[p] = s.spouses[p]!.length > 1 ? (s.spouses[p]![0] === h) === (side > 0) : side < 0
-        for (let c = p; parent[c]! >= 0; c = parent[c]!) reorder(a, parent[c]!, c, side > 0 ? a.kids[parent[c]!]!.length - 1 : 0)
+        a.flip[p] = at * side < 0
+        for (let c = p; parent[c]! >= 0; c = head(parent[c]!)) reorder(a, parent[c]!, c, side > 0 ? a.kids[parent[c]!]!.length - 1 : 0)
       })
       moves.push((a) => {
         a.dir[h] = side
@@ -377,7 +401,7 @@ export function arrangeFamily(s: Shape): Arrangement {
   }
   // 2. couples the other way round, brothers and sisters in another order, whole branches mirrored
   for (let p = 0; p < n; p++) {
-    if (s.spouses[p]!.length) moves.push((a) => void (a.flip[p] = !a.flip[p]))
+    if (s.spouses[p]!.length && partner[p]! < 0) moves.push((a) => void (a.flip[p] = !a.flip[p]))
     const k = s.kids[p]!
     if (k.length < 2) continue
     for (const c of k) {
@@ -389,8 +413,8 @@ export function arrangeFamily(s: Shape): Arrangement {
       while (stack.length) {
         const q = stack.pop()!
         a.kids[q] = [...a.kids[q]!].reverse()
-        if (s.spouses[q]!.length) a.flip[q] = !a.flip[q]
-        stack.push(...a.kids[q]!)
+        if (s.spouses[q]!.length && partner[q]! < 0) a.flip[q] = !a.flip[q]
+        stack.push(...a.kids[q]!, ...s.spouses[q]!)
       }
     })
   }

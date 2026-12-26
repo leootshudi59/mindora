@@ -8,7 +8,7 @@ import { PERSON_PANEL_MIN_CANVAS, useEditorStore } from '@/store/editorStore'
 import type { MindMap, PersonDetails } from '@/types'
 import { cn } from '@/utils/cn'
 import { layoutFor } from './engine/layoutCache'
-import { bloodParentOf, isFamily, isSpouse, otherParentOf, partnerOf, personIssue, spousesOf, UNNAMED } from './model/family'
+import { bloodParentOf, isFamily, isSpouse, otherParentOf, partnerOf, personIssue, spousesOf, unionsAround, UNNAMED } from './model/family'
 import { canAddParent } from './model/operations'
 
 const nameOf = (map: MindMap, id: string) => map.nodes[id]?.text.trim() || UNNAMED
@@ -40,6 +40,7 @@ function Fields({ map, id }: { map: MindMap; id: string }) {
   const updatePerson = useEditorStore((s) => s.updatePerson)
   const addRelative = useEditorStore((s) => s.addRelative)
   const setOtherParent = useEditorStore((s) => s.setOtherParent)
+  const setParents = useEditorStore((s) => s.setParents)
   const setMe = useEditorStore((s) => s.setMe)
   const updateMarriage = useEditorStore((s) => s.updateMarriage)
   const clearPersonFocus = useEditorStore((s) => s.clearPersonFocus)
@@ -76,7 +77,10 @@ function Fields({ map, id }: { map: MindMap; id: string }) {
   const parent = bloodParentOf(map.nodes, id)
   const spouses = parent ? spousesOf(map.nodes, parent) : []
   // the couples this person is in; each one is described by its attached spouse
-  const couples = isSpouse(node) ? [id] : spousesOf(map.nodes, id)
+  const couples = [...(isSpouse(node) ? [id] : []), ...spousesOf(map.nodes, id)]
+  // blended family: the parents can be any couple around, not only another spouse of the same parent
+  const unions = parent && !node.relation ? unionsAround(map.nodes, parent) : []
+  const blended = unions.some((u) => u.other && isSpouse(map.nodes[u.parent]))
 
   return (
     <>
@@ -120,10 +124,29 @@ function Fields({ map, id }: { map: MindMap; id: string }) {
                 <TextField label="Place" aria-label={`Place of marriage with ${other}`} {...field('place')} />
               </div>
             )}
+            {couples.length > 1 && (
+              <Button type="button" variant="ghost" size="sm" className="-ml-2 max-w-full" icon={<Baby size={16} />} onClick={() => addRelative('child', c)}>
+                <span className="truncate">Add child with {other}</span>
+              </Button>
+            )}
           </div>
         )
       })}
-      {spouses.length > 0 && (
+      {blended ? (
+        <div className="mt-3">
+          <SelectField
+            label="Parents"
+            value={unions.findIndex((u) => u.parent === parent && u.other === otherParentOf(map.nodes, id))}
+            onChange={(e) => setParents(id, unions[Number(e.target.value)]!)}
+          >
+            {unions.map((u, i) => (
+              <option key={`${u.parent}|${u.other}`} value={i}>
+                {nameOf(map, u.parent)} {u.other ? `and ${nameOf(map, u.other)}` : '(other parent unknown)'}
+              </option>
+            ))}
+          </SelectField>
+        </div>
+      ) : spouses.length > 0 && (
         <div className="mt-3">
           <SelectField label="Other parent" value={otherParentOf(map.nodes, id) ?? ''} onChange={(e) => setOtherParent(id, e.target.value || null)}>
             {spouses.map((s) => (

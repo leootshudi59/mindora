@@ -127,8 +127,10 @@ function computeFamilyEdge(child: LayoutItem, parent: LayoutItem): EdgeGeom {
     const right = child.x > parent.x
     const p0: Pt = [right ? parent.x + parent.w : parent.x, parent.y + parent.h / 2]
     const p1: Pt = [right ? child.x : child.x + child.w, child.y + child.h / 2]
-    const geom = stroked(roundedPolyline([p0, p1], 0))
-    if (child.rings) geom.rings = { ...child.rings, d: ringsPath(p1[0] + (right ? -COUPLE_GAP : COUPLE_GAP) / 2, p1[1]) }
+    const hang = p1[0] + (right ? -COUPLE_GAP : COUPLE_GAP) / 2
+    const from: Pt = [parent.x + parent.w * (right ? 0.8 : 0.2), parent.y]
+    const geom = stroked(child.over ? roundedPolyline([from, [from[0], from[1] - 12], [hang, from[1] - 12], [hang, p1[1]], p1], 8) : roundedPolyline([p0, p1], 0))
+    if (child.rings) geom.rings = { ...child.rings, d: ringsPath(hang, p1[1]) }
     return geom
   }
   // an attached parent is stored under its child, but the branch still runs from the parent down

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useEditorStore, ZOOM_MAX, ZOOM_MIN } from '@/store/editorStore'
 import { topLevelIds } from '@/utils/tree'
 import { computeDrop } from './engine/dnd'
-import { partnerOf } from './model/family'
+import { lineageOf } from './model/family'
 import { layoutFor } from './engine/layoutCache'
 
 interface Props {
@@ -250,14 +250,14 @@ export function Canvas({ background, children }: Props) {
     if (!s.moved) {
       s.moved = true
       const map = store.map
-      const canDragNode = !!s.nodeId && !!map && partnerOf(map.nodes, s.nodeId) !== map.rootId && map.nodes[partnerOf(map.nodes, s.nodeId)]?.relation !== 'parent' && (e.pointerType !== 'touch' || s.longPress)
+      const canDragNode = !!s.nodeId && !!map && lineageOf(map.nodes, s.nodeId) !== map.rootId && map.nodes[lineageOf(map.nodes, s.nodeId)]?.relation !== 'parent' && (e.pointerType !== 'touch' || s.longPress)
       if (s.mode === 'marquee') {
         ref.current?.setPointerCapture(e.pointerId)
       } else if (canDragNode && map) {
         const sel = store.selectedIds.includes(s.nodeId!) ? store.selectedIds : [s.nodeId!]
         if (!store.selectedIds.includes(s.nodeId!)) store.select(s.nodeId!)
         // a couple moves as one
-        s.dragIds = topLevelIds(map.nodes, sel.map((id) => partnerOf(map.nodes, id)).filter((id) => id !== map.rootId && map.nodes[id]?.relation !== 'parent'))
+        s.dragIds = topLevelIds(map.nodes, sel.map((id) => lineageOf(map.nodes, id)).filter((id) => id !== map.rootId && map.nodes[id]?.relation !== 'parent'))
         s.mode = 'drag'
         ref.current?.setPointerCapture(e.pointerId)
         ref.current?.setAttribute('data-panning', 'true')
