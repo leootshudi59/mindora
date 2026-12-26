@@ -393,9 +393,8 @@ export function peersOf(nodes: NodeMap, id: string): string[] {
   return offspringOf(nodes, n.parentId).filter((c) => otherParentOf(nodes, c) === co)
 }
 
-/** Moves a topic up / down among its siblings. */
-export function reorder(doc: Doc, id: string, delta: -1 | 1): Doc | null {
-  const peers = peersOf(doc.nodes, id)
+/** Moves a topic up / down among its siblings (`peers`: in the order the user sees them). */
+export function reorder(doc: Doc, id: string, delta: -1 | 1, peers = peersOf(doc.nodes, id)): Doc | null {
   const swap = peers[peers.indexOf(id) + delta]
   if (!peers.length || !swap) return null
   const parentId = doc.nodes[id]!.parentId!

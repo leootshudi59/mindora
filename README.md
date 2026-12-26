@@ -61,7 +61,8 @@ the *New mind map* dialog. **Saved on this device** (bottom of the sidebar) open
   of their two parents. **Click a person** to open their details: name, sex (♂ / ♀ after the name), maiden name (*née …*), year and place of birth, year and
   place of death — all optional, shown in the box as you type. The same panel adds a spouse, a child or a parent (also
   above someone who married in, up through their own ancestors) and says who
-  the *other parent* is after a remarriage. Deleting a spouse never deletes the children. The kind of project is chosen at
+  the *other parent* is after a remarriage. Deleting a spouse never deletes the children. When lines would cross, people
+  are drawn in another order (siblings, side of a spouse, side of a family) to cross as little as possible; otherwise your order is kept. The kind of project is chosen at
   creation: a family tree has a single layout and can't be turned into another kind of map (or the reverse).
 - **Views**: Map View ⇄ Outline View (an editable indented list, live-synchronised), Focus Mode, Presentation Mode, search
   (topics, notes **and** the details of a person), *Show levels* (1, 2, 3… all).

@@ -161,7 +161,6 @@ describe('family layout', () => {
     // the first spouse is on the left, the second on the right
     expect(at('Paul')).toBeCloseTo((l.items.Marie!.x + l.items.Marie!.w + l.items.Jean!.x) / 2)
     expect(at(k.id)).toBeCloseTo((l.items.Jean!.x + l.items.Jean!.w + l.items[s.id]!.x) / 2)
-    expect(l.items.Paul!.descent!.bus).not.toBe(l.items[k.id]!.descent!.bus)
     expect(overlaps(m, d)).toEqual([])
     expect(computeEdges(l)).toHaveLength(l.order.length - 1)
   })

@@ -214,6 +214,15 @@ interface EditorState {
   patchMeta: (patch: Partial<Pick<MindMap, 'favorite' | 'trashedAt'>>) => void
 }
 
+/** The siblings of a topic as the user sees them: a family tree may draw them in another order than the outline. */
+export function displayedPeers({ map, viewMode }: Pick<EditorState, 'map' | 'viewMode'>, id: string): string[] {
+  if (!map) return []
+  const peers = ops.peersOf(map.nodes, id)
+  if (!isFamily(map) || viewMode === 'outline') return peers
+  const { items } = layoutFor(map)
+  return peers.every((p) => items[p]) ? peers.sort((a, b) => items[a]!.x - items[b]!.x) : peers
+}
+
 /** Topics matching a query in their text, notes or (family trees) personal details, in document order. */
 export function searchMatches(map: MindMap | null, query: string): string[] {
   const q = query.trim().toLowerCase()
@@ -716,7 +725,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const d = doc()
       const nid = target(id)
       if (!d || !nid) return
-      const res = ops.reorder(d, nid, delta)
+      const res = ops.reorder(d, nid, delta, displayedPeers(get(), nid))
       if (res) commit('Reorder topic', { nodes: res.nodes }, {}, { key: `reorder:${nid}` })
     },
 

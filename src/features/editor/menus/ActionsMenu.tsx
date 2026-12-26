@@ -25,10 +25,10 @@ import {
   Waypoints,
 } from 'lucide-react'
 import { MenuItem, MenuList, MenuSeparator } from '@/components/Menu'
-import { useEditorStore } from '@/store/editorStore'
+import { displayedPeers, useEditorStore } from '@/store/editorStore'
 import { useUiStore } from '@/store/uiStore'
 import { bloodParentOf, hasOffspring, isFamily } from '../model/family'
-import { canAddParent, peersOf } from '../model/operations'
+import { canAddParent } from '../model/operations'
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 export const MOD = isMac ? '⌘' : 'Ctrl'
@@ -46,7 +46,7 @@ export function ActionsMenu({ onDone }: { onDone: () => void }) {
   const family = isFamily(s.map)
   const attached = !!node.relation // a spouse, or a parent attached above one
   const parent = bloodParentOf(s.map.nodes, id)
-  const peers = peersOf(s.map.nodes, id)
+  const peers = displayedPeers(s, id)
   const first = peers[0] === id
   const last = peers.at(-1) === id
   const noSiblings = !peers.length // the central topic, floating topics, spouses
